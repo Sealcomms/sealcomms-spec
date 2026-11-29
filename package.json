@@ -1,6 +1,6 @@
 {
   "name": "@santosalan/sealcomms-spec",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Protocol specification and test vectors for Sealcomms (sealcomms-v1): end-to-end encrypted transport between a browser, an optional BFF and an API.",
   "license": "MIT",
   "author": "Alan Santos",

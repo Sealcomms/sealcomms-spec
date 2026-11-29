@@ -1,6 +1,6 @@
 # Sealcomms protocol specification — `sealcomms-v1`
 
-Status: draft 1.4.1 (2026-11-29)
+Status: draft 1.4.2 (2026-11-29)
 
 Sealcomms is an application-layer, end-to-end encrypted transport between a **browser client**, an optional **BFF** (backend-for-frontend) and an **API server**. Request and response contents are sealed in the browser and opened only by the API (and vice versa); proxies, the BFF, logs and browser developer tools see ciphertext.
 
@@ -154,7 +154,8 @@ Non-environment configuration (arrays in the adapter's config file):
 | `password_fields` | `["password", "password_confirmation", "current_password", "new_password"]` | Field names never altered by input normalization, at any nesting depth (7.6). |
 | `handshake_server_time` | `true` | Add `server_time` to a 2xx JSON-object response of a handshake route that lacks it (7.7). |
 | `bff_routes` | `{}` | Per BFF client id, a list of `{"browser": "<METHOD> <path pattern>", "api": "<METHOD> <path pattern>"}` mappings the client may use (7.3.1). Required for every configured client in production. |
-| `published_exclusions` | `[]` | Browser-facing path patterns that clients may send in plain while `secure`; published and signed in the details answer (5.1, 8.5). Path patterns only. |
+| `published_exclusions` | `[]` | Path patterns, **relative to the API mount path** (4.7), that clients may send in plain while `secure`; published and signed in the details answer (5.1, 8.5). Path patterns only. |
+| `api_mount` | `""` | Path prefix under which the API routes are mounted (e.g. `/api`), supplied by the adapter from the framework's route prefix. |
 | `response_headers` | `["location", "content-disposition", "content-language", "retry-after", "x-total-count"]` | Host response headers sealed into the response envelope (7.5); lowercase names. `set-cookie` and hop-by-hop headers can never be listed. |
 | `environment` | — | The deployment environment name used by 4.4 (adapters map the framework's environment name). |
 
@@ -185,7 +186,7 @@ A BFF without a valid secret MUST NOT forward sealed requests (it answers `503` 
 | `bindingStorage` | `auto` (default), `wrapped` or `plain`; see 8.6.1. |
 | `dev` | Boolean, default `false`. Unsigned details answers and handshakes are accepted only when there are **no** valid pinned keys **and** `dev` is true (8.2, 8.4). With pinned keys `dev` changes nothing. |
 | endpoint paths | Same defaults as 4.1, relative to `apiBase`. |
-| `handshakeRoutes`, `excludedRoutes` | Same meaning as on the server, written for the **browser-facing** paths as path patterns (4.6), matched against the full browser path and against the path relative to `apiBase`. Behind a BFF they differ from the server lists (which name API routes) but MUST designate the same routes. A route is sent in plain only if it also matches the server's published exclusions (8.5). |
+| `handshakeRoutes`, `loginRoutes`, `excludedRoutes` | Path patterns (4.6) **relative to the path of `apiBase`** (4.7), the same base as the published exclusions. A request path outside `apiBase` never matches. A route is sent in plain only if it also matches the server's published exclusions (8.5). |
 | `loginRoutes` | Subset of `handshakeRoutes` whose successful answer creates a session; default = `handshakeRoutes`. Only these store the binding (8.4 step 7); other handshake routes discard it after the exchange. |
 | `sessionHeaders()` | Hook returning the headers that authenticate the mechanism's own session requests (e.g. the bearer token for 5.4). Cookie sessions only need credentials. |
 
@@ -236,6 +237,14 @@ Every route list (`handshake_routes`, `excluded_routes`, `bff_routes`, `publishe
 **Captures.** A `{name}` capture never matches a segment that is `.` or `..`, contains `%2F`, `%5C` or `%2E` (case-insensitive), a backslash, or a control character; such a segment makes the mapping not match (`route_not_allowed`).
 
 Vectors: `vectors/route-patterns.json` (`cases`, `invalid`, `limits`, `pathological`, `captures`).
+
+### 4.7 Path bases of route lists
+
+- **Server.** Path patterns in `excluded_routes`, `handshake_routes` and `published_exclusions` match the request path **relative to `api_mount`**: strip `api_mount` (without trailing `/`) when the path equals it (result `/`) or starts with it followed by `/`; a path outside the mount matches no pattern. The API cannot know BFF prefixes, so published exclusions are always in this space. `bff_routes` is the exception: its browser side matches the browser route of `x-sealcomms-route`, its API side the full API path that was signed (6.10).
+- **Client.** Every client list (`excludedRoutes`, `handshakeRoutes`, `loginRoutes`) and the verified published exclusions are matched against the request path made **relative to the path of `apiBase`**, by the same stripping rule (the base is the URL path of `apiBase` without trailing `/`; an empty base strips nothing). A path outside `apiBase` never matches, so it is never sent in plain and never treated as a handshake route.
+- Consequently a deployment configures `apiBase` so that `apiBase path + relative path` reaches `api_mount + relative path` on the API (directly, or through a BFF that preserves the relative path).
+
+Vectors: `negative.json` kind `plain_allowed` (field `api_base`).
 
 ---
 
@@ -729,7 +738,7 @@ Session binding rules:
 
 Excluded routes are passed through untouched in both directions. The details, handshake and client-incidents endpoints are always excluded. Every other exclusion is a deliberate, documented decision of the host (e.g. third-party callbacks that cannot hold a binding key). Exclusions that browsers may use are listed in `published_exclusions` (browser-facing path patterns) and signed in the details statement; the client refuses to send plain to anything else (8.5).
 
-When browsers call the API paths directly (no BFF clients configured), the server MUST check at start that every published pattern is **covered** by `excluded_routes`: it is identical to an excluded path pattern, or it has no `*`, `**` or `{name}` segment and matches an excluded path pattern. Name patterns never cover. An uncovered published pattern makes the server `misconfigured`. With BFF clients the path spaces differ and the check is replaced by a warning listing the published patterns. Vectors: `negative.json` kind `exclusions_cover`.
+The server MUST check at start that every published pattern is **covered** by `excluded_routes` (both relative to `api_mount`, 4.7): it is identical to an excluded path pattern, or it has no `*`, `**` or `{name}` segment and matches an excluded path pattern. Name patterns never cover. An uncovered published pattern makes the server `misconfigured`. Vectors: `negative.json` kind `exclusions_cover`.
 
 ---
 
@@ -815,7 +824,7 @@ On `PLAIN`, before a handshake route: with pinned keys, the login is allowed onl
 
 ### 8.5 Sending requests and reading responses (SECURE)
 
-1. A route is sent untouched only if it matches the client's `excludedRoutes` **and** the verified `excluded_routes` of the details answer (always true for the details, handshake and client-incidents endpoints). A route in the local list but not in the published one is refused locally (message `generic`, a console error) and never sent in plain. Vectors: `negative.json` kind `plain_allowed`.
+1. A route is sent untouched only if its path relative to `apiBase` (4.7) matches the client's `excludedRoutes` **and** the verified `excluded_routes` of the details answer (always true for the details, handshake and client-incidents endpoints). A route in the local list but not in the published one is refused locally (message `generic`, a console error) and never sent in plain. Vectors: `negative.json` kind `plain_allowed`.
 2. Non-handshake route without a stored binding → message `session_ended`, end session, do not send.
 3. Build the final URL (including query parameters supplied separately), take `path` and `query` from it (6.8), seal, pick the carrier (5.5). Body carrier (vectors: `negative.json` kind `body_carrier`):
    - `application/x-www-form-urlencoded` bodies and `URLSearchParams` are form fields: parsed with the bracket grammar of 7.3 (`a[]` appends, `a[k]` nests; names outside the grammar are refused) and sent as `data`, never as a raw body.
@@ -900,7 +909,8 @@ Mobile apps, CLIs and server-to-server clients follow the same rules as the brow
 
 - **Pinned keys come from the application's configuration, embedded at build time** (for example a constant compiled into the app or a configuration file shipped with the binary). They are never fetched from the server at run time, and never taken from `signing_keys`. Rotating keys requires shipping a build that pins the next key before it is promoted (13.6).
 - `audience` is the configured public `host[:port]` of the endpoint the client calls (the same value a browser would see as `location.host`), not a value derived from responses.
-- **Server-side clients (SSR, Node, server-to-server)** never send a request in plain unless its route matches a **build-time copy** of the published exclusions (and, when they also fetch details, the verified `excluded_routes`). Without such a copy they send nothing in plain; a refused route is a local error, never a plain request.
+- **Server-side clients (SSR, Node, server-to-server)** never send a request in plain unless its route (relative to `apiBase`, 4.7) matches a **build-time copy** of the published exclusions (and, when they also fetch details, the verified `excluded_routes`). Without such a copy they send nothing in plain; a refused route is a local error, never a plain request.
+- **Peer address.** A server-side client acting for a browser user (SSR) MUST forward that user's address: it sends `x-forwarded-for` built by the rules of section 10 (the trusted incoming chain plus its own peer, or its peer alone), and it MUST be in the API's trusted proxies. Otherwise every SSR request carries the SSR server's address and all users share one rate key and one handshake bucket.
 - A non-browser client calls the API directly, without route headers; it therefore cannot be used against a server with `SEALCOMMS_REQUIRE_ROUTE_SIGNATURE = true` unless it goes through a BFF.
 - The binding key is stored with the same protection as the session token (for example the platform keychain); dev mode MUST be unavailable in release builds.
 
@@ -1303,6 +1313,8 @@ Where the reference behaviour had an ambiguity or a wart, v1 chooses the followi
 70. **IPv6 /48 share lowered to 10 %** — a single /48 allocation could otherwise hold a quarter of the handshake cap.
 71. **Path limits apply to every request reaching the protected server (scoping to the API mount point recommended)** — the guard runs before routing.
 72. **Packages depend on each other by commit SHA until registry publication with provenance** — tags can be moved.
+73. **Published exclusions and server route lists are relative to the API mount path; client lists are relative to the `apiBase` path, and paths outside it never match** — the API cannot know BFF prefixes, and one base for both lists removes the mismatch between browser and SSR decisions.
+74. **SSR clients forward the user's peer address** — otherwise all users of a server-side renderer share one rate key.
 
 ## 16. Open questions
 
