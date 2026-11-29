@@ -1,7 +1,7 @@
 {
   "spec": "sealcomms-v1",
   "file": "handshake-buckets.json",
-  "construction": "bucket keys per prefix; limit = max(1, floor(cap * share / 100)); default shares: v4 /32 2, /24 10; v6 /64 2, /56 10, /48 25",
+  "construction": "bucket keys per prefix; limit = max(1, floor(cap * share / 100)); default shares: v4 /32 2, /24 10; v6 /64 2, /56 10, /48 10",
   "spec_section": "5.2",
   "cap": 10000,
   "shares": {
@@ -10,7 +10,7 @@
       "32": 2
     },
     "v6": {
-      "48": 25,
+      "48": 10,
       "56": 10,
       "64": 2
     }
@@ -21,7 +21,7 @@
       "32": 200
     },
     "v6": {
-      "48": 2500,
+      "48": 1000,
       "56": 1000,
       "64": 200
     }

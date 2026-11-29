@@ -1,7 +1,7 @@
 {
   "spec": "sealcomms-v1",
   "file": "query.json",
-  "construction": "query: split on \"&\", drop empty parts, split at first \"=\", \"+\" -> space, percent-decode bytes, stable sort by name bytes only (values keep their order per name); path: strip every trailing \"/\" (an all-slash path becomes \"/\")",
+  "construction": "query: split on \"&\", drop empty parts, split at first \"=\", \"+\" -> space, percent-decode bytes, stable sort by base name bytes (the part before the first \"[\"), keeping the original order of pairs sharing a base; path: strip every trailing \"/\" (an all-slash path becomes \"/\")",
   "spec_section": "7.3",
   "cases": [
     {
@@ -56,6 +56,28 @@
         [
           "b",
           "0"
+        ]
+      ]
+    },
+    {
+      "name": "stable_sort_by_base_name",
+      "query": "b=1&a[x]=1&a=2&a[]=3",
+      "normalized": [
+        [
+          "a[x]",
+          "1"
+        ],
+        [
+          "a",
+          "2"
+        ],
+        [
+          "a[]",
+          "3"
+        ],
+        [
+          "b",
+          "1"
         ]
       ]
     },
@@ -262,6 +284,26 @@
     {
       "a": "x[]=1&x[]=2",
       "b": "x%5B%5D=1&x%5B%5D=2",
+      "equal": true
+    },
+    {
+      "a": "a=1&a[]=2",
+      "b": "a[]=2&a=1",
+      "equal": false
+    },
+    {
+      "a": "r[0]=admin&r[]=user",
+      "b": "r[]=user&r[0]=admin",
+      "equal": false
+    },
+    {
+      "a": "a[x]=1&a=2",
+      "b": "a=2&a[x]=1",
+      "equal": false
+    },
+    {
+      "a": "b=1&a[x]=1&a=2",
+      "b": "a[x]=1&a=2&b=1",
       "equal": true
     }
   ]

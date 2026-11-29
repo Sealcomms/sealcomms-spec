@@ -553,13 +553,14 @@ add('bff-route.json', {
 
 // ---- query normalization ----
 add('query.json', {
-  construction: 'query: split on "&", drop empty parts, split at first "=", "+" -> space, percent-decode bytes, stable sort by name bytes only (values keep their order per name); path: strip every trailing "/" (an all-slash path becomes "/")',
+  construction: 'query: split on "&", drop empty parts, split at first "=", "+" -> space, percent-decode bytes, stable sort by base name bytes (the part before the first "["), keeping the original order of pairs sharing a base; path: strip every trailing "/" (an all-slash path becomes "/")',
   spec_section: '7.3',
   cases: [
     { name: 'empty', query: '', normalized: [] },
     { name: 'order_insensitive', query: 'b=2&a=1', normalized: [['a', '1'], ['b', '2']] },
     { name: 'duplicates_keep_order', query: 'tag=x&tag=a', normalized: [['tag', 'x'], ['tag', 'a']] },
     { name: 'stable_sort_by_name_only', query: 'b=1&a=2&b=0&a=1', normalized: [['a', '2'], ['a', '1'], ['b', '1'], ['b', '0']] },
+    { name: 'stable_sort_by_base_name', query: 'b=1&a[x]=1&a=2&a[]=3', normalized: [['a[x]', '1'], ['a', '2'], ['a[]', '3'], ['b', '1']] },
     { name: 'brackets_encoded', query: 'filter%5Bstatus%5D=open', normalized: [['filter[status]', 'open']] },
     { name: 'plus_is_space', query: 'q=a+b%20c', normalized: [['q', 'a b c']] },
     { name: 'flag_without_value', query: 'debug&x=', normalized: [['debug', ''], ['x', '']] },
@@ -603,7 +604,11 @@ add('query.json', {
     { a: 'a=1', b: 'a=2', equal: false },
     { a: 'a=1&a=2', b: 'a=2&a=1', equal: false },
     { a: 'b=1&a=1&a=2', b: 'a=1&b=1&a=2', equal: true },
-    { a: 'x[]=1&x[]=2', b: 'x%5B%5D=1&x%5B%5D=2', equal: true }
+    { a: 'x[]=1&x[]=2', b: 'x%5B%5D=1&x%5B%5D=2', equal: true },
+    { a: 'a=1&a[]=2', b: 'a[]=2&a=1', equal: false },
+    { a: 'r[0]=admin&r[]=user', b: 'r[]=user&r[0]=admin', equal: false },
+    { a: 'a[x]=1&a=2', b: 'a=2&a[x]=1', equal: false },
+    { a: 'b=1&a[x]=1&a=2', b: 'a[x]=1&a=2&b=1', equal: true }
   ]
 });
 
@@ -667,11 +672,11 @@ add('route-patterns.json', {
 
 // ---- handshake buckets (5.2) ----
 add('handshake-buckets.json', {
-  construction: 'bucket keys per prefix; limit = max(1, floor(cap * share / 100)); default shares: v4 /32 2, /24 10; v6 /64 2, /56 10, /48 25',
+  construction: 'bucket keys per prefix; limit = max(1, floor(cap * share / 100)); default shares: v4 /32 2, /24 10; v6 /64 2, /56 10, /48 10',
   spec_section: '5.2',
   cap: 10000,
-  shares: { v4: { 32: 2, 24: 10 }, v6: { 64: 2, 56: 10, 48: 25 } },
-  limits: { v4: { 32: 200, 24: 1000 }, v6: { 64: 200, 56: 1000, 48: 2500 } },
+  shares: { v4: { 32: 2, 24: 10 }, v6: { 64: 2, 56: 10, 48: 10 } },
+  limits: { v4: { 32: 200, 24: 1000 }, v6: { 64: 200, 56: 1000, 48: 1000 } },
   cases: [
     { ip: '203.0.113.9', buckets: ['v4/32:203.0.113.9', 'v4/24:203.0.113.0'] },
     { ip: '::ffff:203.0.113.9', buckets: ['v4/32:203.0.113.9', 'v4/24:203.0.113.0'] },
@@ -946,6 +951,20 @@ ec('cover_wider_published', ['/api/v1/public/links'], ['/api/v1/public/**'], fal
 ec('cover_name_patterns_ignored', ['public.*'], ['/api/v1/public/links'], false);
 ec('cover_empty_published', ['/api/v1/public/**'], [], true);
 
+// Body carrier decision on the client (8.5).
+const bc = (name, content_type, body, expect) => neg({ name, kind: 'body_carrier', content_type, body, expect });
+bc('carrier_form_urlencoded', 'application/x-www-form-urlencoded', 'a=1&b[]=2&b[]=3&c[d]=4', { carrier: 'data', data: { a: '1', b: ['2', '3'], c: { d: '4' } } });
+bc('carrier_form_urlencoded_charset', 'application/x-www-form-urlencoded; charset=utf-8', 'q=a+b', { carrier: 'data', data: { q: 'a b' } });
+bc('carrier_form_bad_name', 'application/x-www-form-urlencoded', 'a.b=1', { carrier: 'refuse' });
+bc('carrier_json_declared', 'application/json', '{"x":1}', { carrier: 'data', data: { x: 1 } });
+bc('carrier_json_declared_invalid', 'application/json', '{"x":', { carrier: 'refuse' });
+bc('carrier_untyped_json', null, '{"x":[1,2]}', { carrier: 'data', data: { x: [1, 2] } });
+bc('carrier_untyped_not_json', null, 'hello', { carrier: 'refuse' });
+bc('carrier_untyped_duplicate_keys', null, '{"x":1,"x":2}', { carrier: 'refuse' });
+bc('carrier_text_plain', 'text/plain;charset=utf-8', '{"x":1}', { carrier: 'raw', type: 'text/plain;charset=utf-8' });
+bc('carrier_text_csv', 'text/csv', 'a,b', { carrier: 'raw', type: 'text/csv' });
+bc('carrier_octet_stream', 'application/octet-stream', 'AAEC', { carrier: 'raw', type: 'application/octet-stream' });
+
 // Plain sending decision (8.5): local and published exclusion lists must both match.
 const pa = (name, local, path, allowed) => neg({ name, kind: 'plain_allowed', published: EXCLUDED, local, path, expect: { allowed } });
 pa('plain_allowed_both_lists', ['/api/v1/public/**'], '/api/v1/public/links', true);
@@ -1035,7 +1054,8 @@ add('negative.json', {
     segment_bounds: 'server computes the segment of a download, or refuses it (9.5)',
     manifest_check: 'server checks envelope file fields against the carrier and parts (7.2.1, 9.3)',
     plain_allowed: 'client decides whether a route may be sent in plain on SECURE (8.5)',
-    exclusions_cover: 'server checks that published exclusions are covered by its exclusions (7.8)'
+    exclusions_cover: 'server checks that published exclusions are covered by its exclusions (7.8)',
+    body_carrier: 'client decides how a string body is sealed: data, raw body or refusal (8.5)'
   },
   cases: negatives
 });

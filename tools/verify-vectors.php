@@ -352,8 +352,9 @@ function normalizeQuery(string $query): array
         [$name, $value] = array_pad(explode('=', $part, 2), 2, '');
         $pairs[] = [percentDecode($name), percentDecode($value)];
     }
-    // Stable sort by name only: values keep their order per name (usort is stable since PHP 8.0).
-    usort($pairs, fn ($a, $b) => strcmp($a[0], $b[0]));
+    // Stable sort by base name (before the first "["): pairs sharing a base keep their order (usort is stable since PHP 8.0).
+    $base = fn (string $n) => explode('[', $n, 2)[0];
+    usort($pairs, fn ($a, $b) => strcmp($base($a[0]), $base($b[0])));
 
     return $pairs;
 }
@@ -650,6 +651,58 @@ function queryNamesValid(string $query): bool
     }
 
     return true;
+}
+
+// Form fields with the bracket grammar of 7.3: "a[]" appends, "a[k]" nests.
+function parseForm(string $body): array
+{
+    if (!queryNamesValid($body)) {
+        throw new ProtocolError('refuse');
+    }
+    $out = [];
+    foreach (explode('&', $body) as $part) {
+        if ($part === '') {
+            continue;
+        }
+        [$name, $value] = array_pad(explode('=', $part, 2), 2, '');
+        $name = percentDecode($name);
+        $value = percentDecode($value);
+        preg_match_all('/\[([^\]]*)\]/', $name, $m);
+        $keys = array_merge([explode('[', $name, 2)[0]], $m[1]);
+        $node = &$out;
+        $lastIndex = count($keys) - 1;
+        foreach ($keys as $i => $k) {
+            if ($k === '') {
+                $node[] = $i === $lastIndex ? $value : [];
+                $k = array_key_last($node);
+            } elseif ($i === $lastIndex) {
+                $node[$k] = $value;
+            } else {
+                $node[$k] ??= [];
+            }
+            $node = &$node[$k];
+        }
+        unset($node);
+    }
+
+    return $out;
+}
+
+function bodyCarrier(?string $type, string $body): array
+{
+    $media = $type === null ? null : strtolower(trim(explode(';', $type, 2)[0]));
+    try {
+        if ($media === 'application/x-www-form-urlencoded') {
+            return ['carrier' => 'data', 'data' => parseForm($body)];
+        }
+        if ($media === null || $media === 'application/json' || str_ends_with($media, '+json')) {
+            return ['carrier' => 'data', 'data' => strictJson($body)];
+        }
+    } catch (ProtocolError) {
+        return ['carrier' => 'refuse'];
+    }
+
+    return ['carrier' => 'raw', 'type' => $type];
 }
 
 function plainAllowed(array $published, array $local, string $path): bool
@@ -1237,6 +1290,10 @@ foreach (load($dir, 'negative.json')['cases'] as $c) {
             $ends = in_array($cur['outcome'], ['secure', 'plain'], true)
                 && ($cur['outcome'] !== $snap['state'] || ($cur['outcome'] === 'secure' && $cur['key_id'] !== $snap['key_id']));
             check($label, $ends === $expect['ends_session']);
+            break;
+        case 'body_carrier':
+            $r = bodyCarrier($c['content_type'], $c['body']);
+            check($label, $r === $expect, j($r));
             break;
         case 'exclusions_cover':
             check($label, exclusionsCovered($c['excluded'], $c['published']) === $expect['covered']);
