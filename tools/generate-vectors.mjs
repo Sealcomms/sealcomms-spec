@@ -45,13 +45,23 @@ const minuteId = (t) => String(Math.floor(t / 60));
 const keyId = (pub) => hex(sha256(pub)).slice(0, 16);
 const handshakeMessage = (id, pubB64, expiresAt, audience) =>
   `${VERSION}\nhandshake\n${id}\n${pubB64}\n${expiresAt}\n${audience}`;
-const detailsMessage = (state, kid, pubB64, signedAt, audience) =>
-  `${VERSION}\ndetails\n${state}\n${kid}\n${pubB64}\n${signedAt}\n${audience}`;
+const detailsMessage = (state, kid, pubB64, signedAt, audience, paramsStr, exclusions) =>
+  `${VERSION}\ndetails\n${state}\n${kid}\n${pubB64}\n${signedAt}\n${audience}\n${paramsStr}\n${exclusions}`;
+const PARAM_ORDER = ['block_size', 'segment_size', 'parallel_segments', 'window_minutes', 'nonce_bytes', 'replay_ttl'];
+const paramsString = (p) => PARAM_ORDER.map((k) => `${k}=${p[k]}`).join(';');
+const exclusionsDigest = (list) => {
+  const sorted = [...new Set(list)].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+  return hex(sha256(utf8(sorted.join('\n')))).slice(0, 32);
+};
 const sign = (msg, secret) => b64(nacl.sign.detached(utf8(msg), secret));
 const sharedSecret = (sk, pk) => nacl.scalarMult(sk, pk);
 const bindingKey = (shared, clientPub, serverPub) =>
   blake2b(concat(utf8(`${VERSION}/binding`), clientPub, serverPub), { key: shared, dkLen: 32 });
-const minuteKey = (binding, minute) => blake2b(utf8(`${VERSION}/minute/${minute}`), { key: binding, dkLen: 32 });
+// dir is "req" (browser to API) or "res" (API to browser).
+const minuteKey = (binding, minute, dir) => {
+  if (dir !== 'req' && dir !== 'res') throw new Error('direction');
+  return blake2b(utf8(`${VERSION}/minute/${dir}/${minute}`), { key: binding, dkLen: 32 });
+};
 const fileKey = (mk, prefix) => blake2b(concat(utf8(`${VERSION}/file/`), prefix), { key: mk, dkLen: 32 });
 const sealPayload = (plain, key, nonce) => b64(concat(nonce, nacl.secretbox(plain, nonce, key)));
 const blockNonce = (prefix, index) => {
@@ -95,18 +105,21 @@ const filesJson = (files) =>
       ',"size":' + J(f.size) + ',"prefix":' + J(f.prefix) + ',"block_size":' + J(f.block_size) + '}')
     .join(',') +
   '}';
-const bodyJson = (b) => '{"prefix":' + J(b.prefix) + ',"block_size":' + J(b.block_size) + ',"size":' + J(b.size) + '}';
+const bodyJson = (b) => '{"prefix":' + J(b.prefix) + ',"block_size":' + J(b.block_size) + ',"size":' + J(b.size) + ',"type":' + J(b.type) + '}';
+const headersJson = (h) =>
+  '{' + Object.keys(h).sort().map((k) => J(k) + ':' + J(h[k])).join(',') + '}';
 const descriptorJson = (d) =>
   '{"name":' + J(d.name) + ',"type":' + J(d.type) + ',"size":' + J(d.size) + ',"segment":' + J(d.segment) +
   ',"segments":' + J(d.segments) + ',"segment_size":' + J(d.segment_size) + ',"first_block":' + J(d.first_block) +
   ',"block_size":' + J(d.block_size) + ',"prefix":' + J(d.prefix) + ',"etag":' + J(d.etag) + '}';
-const responseEnvelope = ({ rid, method, path, minute, status, file, dataJson }) =>
+const responseEnvelope = ({ rid, method, path, minute, status, headers = {}, file, dataJson }) =>
   '{"v":' + J(VERSION) +
   ',"rid":' + J(rid) +
   ',"method":' + J(method) +
   ',"path":' + J(path) +
   ',"minute":' + J(minute) +
   ',"status":' + J(status) +
+  ',"headers":' + headersJson(headers) +
   (file !== undefined ? ',"file":' + descriptorJson(file) : '') +
   ',"data":' + dataJson + '}';
 
@@ -179,10 +192,11 @@ const minuteCases = [T0, T0 - 60, T0 + 60, Date.UTC(2026, 0, 1, 0, 0, 0) / 1000,
   timestamp: t,
   time: timeString(t),
   minute: minuteId(t),
-  minute_key_hex: hex(minuteKey(binding, minuteId(t)))
+  request_minute_key_hex: hex(minuteKey(binding, minuteId(t), 'req')),
+  response_minute_key_hex: hex(minuteKey(binding, minuteId(t), 'res'))
 }));
 add('minute.json', {
-  construction: 'minute = decimal floor(unix_seconds / 60); minute_key = BLAKE2b-256(key=binding, msg="sealcomms-v1/minute/" || minute)',
+  construction: 'minute = decimal floor(unix_seconds / 60); minute_key = BLAKE2b-256(key=binding, msg="sealcomms-v1/minute/" || dir || "/" || minute), dir = "req" | "res"',
   spec_section: '6.7',
   binding_hex: hex(binding),
   cases: minuteCases
@@ -217,10 +231,13 @@ add('handshake.json', {
 
 // ---- details ----
 const params = { block_size: 65536, segment_size: 4194304, parallel_segments: 2, window_minutes: 1, nonce_bytes: 24, replay_ttl: 180 };
-const statementFor = (state, signedAt, audience, signer = signingCurrent) => {
+const EXCLUDED = ['/api/v1/public/**', '/api/v1/webhooks/*'];
+const statementFor = (state, signedAt, audience, signer = signingCurrent, over = {}) => {
   const kid = state === 'secure' ? keyId(transportPublic) : '';
   const pub = state === 'secure' ? b64(transportPublic) : '';
-  const msg = detailsMessage(state, kid, pub, timeString(signedAt), audience);
+  const ps = over.params ?? (state === 'secure' ? paramsString(params) : '');
+  const ex = over.exclusions ?? (state === 'secure' ? exclusionsDigest(EXCLUDED) : '');
+  const msg = detailsMessage(state, kid, pub, timeString(signedAt), audience, ps, ex);
   return {
     message: msg,
     statement: {
@@ -229,6 +246,8 @@ const statementFor = (state, signedAt, audience, signer = signingCurrent) => {
       public_key: pub,
       signed_at: timeString(signedAt),
       audience,
+      params: ps,
+      exclusions: ex,
       signing_key_id: keyId(signer.publicKey),
       signature: sign(msg, signer.secretKey)
     }
@@ -244,7 +263,8 @@ const detailsBody = (state, statement, at = T0, signer = signingCurrent) => {
       signing_keys: signer === signingCurrent
         ? [b64(signingCurrent.publicKey), b64(signingNext.publicKey)]
         : [b64(signer.publicKey), b64(signingCurrent.publicKey)],
-      params
+      params,
+      excluded_routes: EXCLUDED
     });
   }
   if (statement !== undefined) base.statement = statement;
@@ -262,7 +282,8 @@ const detailsCases = ['secure', 'plain', 'misconfigured'].map((state) => {
   };
 });
 add('details.json', {
-  construction: 'Ed25519 detached signature over "sealcomms-v1\\ndetails\\n{state}\\n{key_id}\\n{public_key}\\n{signed_at}\\n{audience}"',
+  construction: 'Ed25519 detached signature over "sealcomms-v1\\ndetails\\n{state}\\n{key_id}\\n{public_key}\\n{signed_at}\\n{audience}\\n{params}\\n{exclusions}"',
+  params_order: PARAM_ORDER,
   spec_section: '6.5',
   cases: detailsCases
 });
@@ -272,7 +293,7 @@ const prefixUpload = det('upload-prefix', 16);
 const uploadFile = pattern(100);
 const requestCase = (name, carrier, spec) => {
   const minute = minuteId(spec.timestamp);
-  const mk = minuteKey(spec.binding ?? binding, minute);
+  const mk = minuteKey(spec.binding ?? binding, minute, 'req');
   const nonce = det(`nonce/${name}`, 24);
   const plaintext = requestEnvelope({ ...spec, minute });
   return {
@@ -339,7 +360,7 @@ const reqRawBody = requestCase('raw_body_upload', 'proof_header_raw_body', {
   method: 'PUT',
   path: '/api/v1/notes/7/content',
   query: '',
-  body: { prefix: b64(prefixBody), block_size: 65536, size: 100 },
+  body: { prefix: b64(prefixBody), block_size: 65536, size: 100, type: 'text/plain;charset=utf-8' },
   dataJson: J({ mode: 'replace' })
 });
 const handshakeBody = { handshake: { id: handshakeId, public_key: b64(clientPublic) }, request: reqLogin.payload };
@@ -354,7 +375,7 @@ add('request-envelope.json', {
 const responseCase = (name, request, spec) => {
   const t = spec.timestamp ?? T0;
   const minute = minuteId(t);
-  const mk = minuteKey(binding, minute);
+  const mk = minuteKey(binding, minute, 'res');
   const nonce = det(`response-nonce/${name}`, 24);
   const plaintext = responseEnvelope({ rid: request.nonce_b64, method: request.method, path: request.path, minute, ...spec });
   return {
@@ -368,13 +389,14 @@ const responseCase = (name, request, spec) => {
     minute_key_hex: hex(mk),
     nonce_b64: b64(nonce),
     status: spec.status,
+    headers: spec.headers ?? {},
     ...(spec.file !== undefined ? { file: spec.file } : {}),
     data_json: spec.dataJson,
     plaintext,
     payload: sealPayload(utf8(plaintext), mk, nonce)
   };
 };
-const resOk = responseCase('post_json_201', reqPost, { status: 201, timestamp: T0 + 1, dataJson: J({ id: 7, title: 'Café crème – naïve' }) });
+const resOk = responseCase('post_json_201', reqPost, { status: 201, timestamp: T0 + 1, headers: { location: '/api/v1/notes/7', 'x-total-count': '1' }, dataJson: J({ id: 7, title: 'Café crème – naïve' }) });
 const resErr = responseCase('get_422', reqGet, { status: 422, timestamp: T0 + 1, dataJson: J({ errors: { page: ['invalid'] } }) });
 const resEmpty = responseCase('empty_body_204', reqPost, { status: 204, timestamp: T0 + 1, dataJson: 'null' });
 
@@ -531,12 +553,13 @@ add('bff-route.json', {
 
 // ---- query normalization ----
 add('query.json', {
-  construction: 'query: split on "&", drop empty parts, split at first "=", "+" -> space, percent-decode bytes, sort by (name, value) bytes; path: strip every trailing "/" (an all-slash path becomes "/")',
+  construction: 'query: split on "&", drop empty parts, split at first "=", "+" -> space, percent-decode bytes, stable sort by name bytes only (values keep their order per name); path: strip every trailing "/" (an all-slash path becomes "/")',
   spec_section: '7.3',
   cases: [
     { name: 'empty', query: '', normalized: [] },
     { name: 'order_insensitive', query: 'b=2&a=1', normalized: [['a', '1'], ['b', '2']] },
-    { name: 'duplicates_kept', query: 'tag=x&tag=a', normalized: [['tag', 'a'], ['tag', 'x']] },
+    { name: 'duplicates_keep_order', query: 'tag=x&tag=a', normalized: [['tag', 'x'], ['tag', 'a']] },
+    { name: 'stable_sort_by_name_only', query: 'b=1&a=2&b=0&a=1', normalized: [['a', '2'], ['a', '1'], ['b', '1'], ['b', '0']] },
     { name: 'brackets_encoded', query: 'filter%5Bstatus%5D=open', normalized: [['filter[status]', 'open']] },
     { name: 'plus_is_space', query: 'q=a+b%20c', normalized: [['q', 'a b c']] },
     { name: 'flag_without_value', query: 'debug&x=', normalized: [['debug', ''], ['x', '']] },
@@ -557,7 +580,60 @@ add('query.json', {
     { a: 'b=2&a=1', b: 'a=1&b=2', equal: true },
     { a: 'a=1', b: 'a=1&a=1', equal: false },
     { a: 'q=a+b', b: 'q=a%20b', equal: true },
-    { a: 'a=1', b: 'a=2', equal: false }
+    { a: 'a=1', b: 'a=2', equal: false },
+    { a: 'a=1&a=2', b: 'a=2&a=1', equal: false },
+    { a: 'b=1&a=1&a=2', b: 'a=1&b=1&a=2', equal: true },
+    { a: 'x[]=1&x[]=2', b: 'x%5B%5D=1&x%5B%5D=2', equal: true }
+  ]
+});
+
+// ---- route patterns ----
+const rp = (pattern, subject_type, subject, match) => ({ pattern, subject_type, subject, match });
+add('route-patterns.json', {
+  construction: 'pattern starting with "/" = path glob (matches paths only); otherwise route-name glob (matches names only). Segments split on "/" (paths) or "." (names); "*" = exactly one non-empty segment, "**" = zero or more segments, "{name}" = one non-empty segment captured; other segments literal',
+  spec_section: '4.6',
+  cases: [
+    rp('/api/v1/public/**', 'path', '/api/v1/public/links', true),
+    rp('/api/v1/public/**', 'path', '/api/v1/public', true),
+    rp('/api/v1/public/**', 'path', '/api/v1/publicity', false),
+    rp('/api/v1/webhooks/*', 'path', '/api/v1/webhooks/stripe', true),
+    rp('/api/v1/webhooks/*', 'path', '/api/v1/webhooks/stripe/retry', false),
+    rp('/api/v1/webhooks/*', 'path', '/api/v1/webhooks', false),
+    rp('/api/*/notes', 'path', '/api/v1/notes', true),
+    rp('/api/**/notes', 'path', '/api/notes', true),
+    rp('/api/**/notes', 'path', '/api/v1/x/notes', true),
+    rp('/api/v1/notes', 'path', '/api/v1/Notes', false),
+    rp('/', 'path', '/', true),
+    rp('/**', 'path', '/anything/at/all', true),
+    rp('auth.login', 'name', 'auth.login', true),
+    rp('auth.*', 'name', 'auth.login', true),
+    rp('auth.*', 'name', 'auth.password.reset', false),
+    rp('auth.**', 'name', 'auth.password.reset', true),
+    rp('auth.*', 'path', '/auth/login', false),
+    rp('/auth/*', 'name', 'auth.login', false),
+    rp('public.*', 'name', 'public', false)
+  ],
+  invalid: ['/api/v1/note*', '/api/**x/a', 'auth.lo*in', '', '/api/{}/x', '/api/{id}/{id}']
+});
+
+// ---- client IP and rate keys ----
+const cip = (name, peer, trusted, xff, client_ip, rate_key) => ({ name, peer, trusted_proxies: trusted, x_forwarded_for: xff, expect: { client_ip, rate_key } });
+add('client-ip.json', {
+  construction: 'peer untrusted -> peer; peer trusted -> walk x-forwarded-for from the right skipping trusted entries; rate key: IPv4 address, IPv6 /64 prefix',
+  spec_section: '13.3',
+  cases: [
+    cip('untrusted_peer_ignores_xff', '203.0.113.9', [], '198.51.100.1', '203.0.113.9', '203.0.113.9'),
+    cip('trusted_proxy_uses_xff', '10.0.0.2', ['10.0.0.0/8'], '198.51.100.1', '198.51.100.1', '198.51.100.1'),
+    cip('chain_skips_trusted_hops', '10.0.0.2', ['10.0.0.0/8'], '198.51.100.1, 10.0.0.7', '198.51.100.1', '198.51.100.1'),
+    cip('spoofed_left_entry_ignored', '10.0.0.2', ['10.0.0.0/8'], '1.1.1.1, 198.51.100.1', '198.51.100.1', '198.51.100.1'),
+    cip('all_trusted_uses_leftmost', '10.0.0.2', ['10.0.0.0/8'], '10.0.0.5, 10.0.0.7', '10.0.0.5', '10.0.0.5'),
+    cip('trusted_without_xff_uses_peer', '10.0.0.2', ['10.0.0.0/8'], null, '10.0.0.2', '10.0.0.2'),
+    cip('invalid_entry_stops_walk', '10.0.0.2', ['10.0.0.0/8'], 'garbage, 198.51.100.1', '198.51.100.1', '198.51.100.1'),
+    cip('invalid_rightmost_uses_peer', '10.0.0.2', ['10.0.0.0/8'], '198.51.100.1, garbage', '10.0.0.2', '10.0.0.2'),
+    cip('ipv6_keyed_by_64', '2001:db8:1:2:aaaa:bbbb:cccc:dddd', [], null, '2001:db8:1:2:aaaa:bbbb:cccc:dddd', '2001:db8:1:2::/64'),
+    cip('ipv6_same_64_same_key', '2001:db8:1:2::1', [], null, '2001:db8:1:2::1', '2001:db8:1:2::/64'),
+    cip('ipv4_mapped_is_ipv4', '::ffff:203.0.113.9', [], null, '203.0.113.9', '203.0.113.9'),
+    cip('ipv6_trusted_cidr', '2001:db8:ffff::1', ['2001:db8:ffff::/48'], '2001:db8:1:2::9', '2001:db8:1:2::9', '2001:db8:1:2::/64')
   ]
 });
 
@@ -589,7 +665,7 @@ neg({ name: 'require_route_signature_direct_refused', kind: 'open_request', requ
 neg({ name: 'request_far_outside_probe_range', kind: 'open_request', binding_hex: hex(binding), payload: reqPost.payload, now: T0 + 30 * 60, request: reqContext(reqPost), expect: { error: 'invalid_payload' } });
 {
   // The minute inside the envelope differs from the minute of the key that opened it.
-  const mk = minuteKey(binding, minuteId(T0));
+  const mk = minuteKey(binding, minuteId(T0), 'req');
   const plain = requestEnvelope({ method: 'POST', path: '/api/v1/notes', query: '', minute: minuteId(T0 - 60), dataJson: 'null' });
   neg({ name: 'request_minute_field_mismatch', kind: 'open_request', binding_hex: hex(binding), payload: sealPayload(utf8(plain), mk, det('nonce/minute-mismatch', 24)), now: T0, request: { method: 'POST', path: '/api/v1/notes', query: '' }, expect: { error: 'window_expired' } });
   const wrongVersion = plain.replace(VERSION, 'sealcomms-v0').replace(`"minute":"${minuteId(T0 - 60)}"`, `"minute":"${minuteId(T0)}"`);
@@ -623,6 +699,29 @@ const viaBff = (r, real, client, route, signature) => ({
   neg({ name: 'bff_route_other_api_call', ...base, request: viaBff(bffReq, { method: 'DELETE', path: '/api/v1/notes/7' }, 'web', 'POST /bff/notes/7', sig('web', T0)), expect: { error: 'route_signature' } });
   neg({ name: 'bff_route_header_differs_from_envelope', ...base, request: viaBff(bffReq, real, 'web', 'POST /bff/notes/8', routeSignature(bffSecrets.web, routeString('web', 'POST /bff/notes/8', 'PUT', '/api/v1/notes/7', minuteId(T0), bffReq.nonce_b64))), expect: { error: 'route_mismatch' } });
   neg({ name: 'bff_route_without_headers_compares_real_route', ...base, request: { ...real, query: '' }, expect: { error: 'route_mismatch' } });
+  // Per-client allowlist (7.3.1) and session binding to the BFF client (7.7).
+  const allow = {
+    web: [
+      { browser: 'POST /bff/notes/{id}', api: 'PUT /api/v1/notes/{id}' },
+      { browser: 'GET /bff/notes', api: 'GET /api/v1/notes' }
+    ],
+    admin: [{ browser: '* /admin/**', api: '* /api/v1/admin/**' }]
+  };
+  neg({ name: 'bff_allowlist_ok', ...base, bff_routes: allow, request: viaBff(bffReq, real, 'web', 'POST /bff/notes/7', sig('web', T0)), expect: { ok: true, minute: bffReq.minute } });
+  {
+    const other = { method: 'PUT', path: '/api/v1/notes/8' };
+    const s8 = routeSignature(bffSecrets.web, routeString('web', 'POST /bff/notes/7', 'PUT', '/api/v1/notes/8', minuteId(T0), bffReq.nonce_b64));
+    neg({ name: 'bff_allowlist_placeholder_differs', ...base, bff_routes: allow, request: viaBff(bffReq, other, 'web', 'POST /bff/notes/7', s8), expect: { error: 'route_not_allowed' } });
+    const del = { method: 'DELETE', path: '/api/v1/notes/7' };
+    const sd = routeSignature(bffSecrets.web, routeString('web', 'POST /bff/notes/7', 'DELETE', '/api/v1/notes/7', minuteId(T0), bffReq.nonce_b64));
+    neg({ name: 'bff_allowlist_other_method', ...base, bff_routes: allow, request: viaBff(bffReq, del, 'web', 'POST /bff/notes/7', sd), expect: { error: 'route_not_allowed' } });
+    const sa = routeSignature(bffSecrets.admin, routeString('admin', 'POST /bff/notes/7', 'PUT', '/api/v1/notes/7', minuteId(T0), bffReq.nonce_b64));
+    neg({ name: 'bff_allowlist_other_client', ...base, bff_routes: allow, request: viaBff(bffReq, real, 'admin', 'POST /bff/notes/7', sa), expect: { error: 'route_not_allowed' } });
+    neg({ name: 'bff_allowlist_client_without_entries', ...base, bff_routes: { web: [] }, request: viaBff(bffReq, real, 'web', 'POST /bff/notes/7', sig('web', T0)), expect: { error: 'route_not_allowed' } });
+    neg({ name: 'session_bound_to_same_client', ...base, session_bff_client: 'web', request: viaBff(bffReq, real, 'web', 'POST /bff/notes/7', sig('web', T0)), expect: { ok: true, minute: bffReq.minute } });
+    neg({ name: 'session_bound_to_other_client', ...base, session_bff_client: 'admin', request: viaBff(bffReq, real, 'web', 'POST /bff/notes/7', sig('web', T0)), expect: { error: 'client_mismatch' } });
+    neg({ name: 'session_direct_then_bff', ...base, session_bff_client: null, request: viaBff(bffReq, real, 'web', 'POST /bff/notes/7', sig('web', T0)), expect: { error: 'client_mismatch' } });
+  }
   neg({ name: 'require_route_signature_bff_ok', ...base, require_route_signature: true, request: viaBff(bffReq, real, 'web', 'POST /bff/notes/7', sig('web', T0)), expect: { ok: true, minute: bffReq.minute } });
   neg({ name: 'require_route_signature_bad_signature', ...base, require_route_signature: true, request: viaBff(bffReq, real, 'admin', 'POST /bff/notes/7', sig('web', T0)), expect: { error: 'route_signature' } });
 }
@@ -638,7 +737,7 @@ neg({ name: 'response_envelope_204_under_http_200', kind: 'open_response', bindi
 neg({ name: 'response_envelope_422_under_http_200', kind: 'open_response', binding_hex: hex(binding), payload: resErr.payload, now: T0 + 2, http_status: 200, request: resContext(resErr), expect: { ok: true, status: 422 } });
 neg({ name: 'response_outside_window', kind: 'open_response', binding_hex: hex(binding), payload: resOk.payload, now: T0 + 4 * 60, http_status: 200, request: resContext(resOk), expect: { error: 'response_invalid' } });
 {
-  const mk = minuteKey(binding, minuteId(T0));
+  const mk = minuteKey(binding, minuteId(T0), 'res');
   const plain = responseEnvelope({ rid: reqPost.nonce_b64, method: 'POST', path: '/api/v1/notes', minute: minuteId(T0 + 60), status: 200, dataJson: 'null' });
   neg({ name: 'response_minute_field_mismatch', kind: 'open_response', binding_hex: hex(binding), payload: sealPayload(utf8(plain), mk, det('response-nonce/minute-mismatch', 24)), now: T0, http_status: 200, request: { nonce_b64: reqPost.nonce_b64, method: 'POST', path: '/api/v1/notes' }, expect: { error: 'response_window' } });
 }
@@ -663,7 +762,7 @@ neg({ name: 'binding_short_public_key', kind: 'binding', server_ephemeral_secret
 
 // Details decisions by a client with pinned keys.
 const dBase = { kind: 'details_decision', dev: false, pinned_keys: pinned, audience: AUDIENCE };
-const st = (state, signedAt, audience = AUDIENCE, signer) => statementFor(state, signedAt, audience, signer).statement;
+const st = (state, signedAt, audience = AUDIENCE, signer = signingCurrent, over = {}) => statementFor(state, signedAt, audience, signer, over).statement;
 neg({ name: 'details_secure_verified', ...dBase, response: detailsBody('secure', st('secure', T0)), now: T0 + 10, expect: { outcome: 'secure', verified: true, signing_key_id: keyId(signingCurrent.publicKey), signed_at: T0 } });
 neg({ name: 'details_secure_23h_old_ok', ...dBase, response: detailsBody('secure', st('secure', T0 - 23 * 3600)), now: T0, expect: { outcome: 'secure', verified: true, signing_key_id: keyId(signingCurrent.publicKey), signed_at: T0 - 23 * 3600 } });
 neg({ name: 'details_secure_25h_old', ...dBase, response: detailsBody('secure', st('secure', T0 - 25 * 3600)), now: T0, expect: { outcome: 'unavailable', verified: false, incident: 'details_signature' } });
@@ -701,6 +800,19 @@ neg({ name: 'details_unpinned_without_dev', ...dBase, pinned_keys: [], response:
 
 // Signing key rotation: after promotion the next key signs; any pinned key is accepted.
 neg({ name: 'details_signed_by_promoted_key', ...dBase, response: detailsBody('secure', st('secure', T0, AUDIENCE, signingNext), T0, signingNext), now: T0, expect: { outcome: 'secure', verified: true, signing_key_id: keyId(signingNext.publicKey), signed_at: T0 } });
+{
+  // The signed parameters and exclusions must match the top level.
+  const tamperedParams = detailsBody('secure', st('secure', T0));
+  tamperedParams.sealcomms.params = { ...params, segment_size: 1048576 };
+  neg({ name: 'details_params_tampered', ...dBase, response: tamperedParams, now: T0, expect: { outcome: 'unavailable', verified: false, incident: 'details_signature' } });
+  const tamperedExcl = detailsBody('secure', st('secure', T0));
+  tamperedExcl.sealcomms.excluded_routes = [...EXCLUDED, '/api/v1/**'];
+  neg({ name: 'details_exclusions_tampered', ...dBase, response: tamperedExcl, now: T0, expect: { outcome: 'unavailable', verified: false, incident: 'details_signature' } });
+  const missingParams = detailsBody('secure', st('secure', T0));
+  delete missingParams.sealcomms.params;
+  neg({ name: 'details_secure_without_params', ...dBase, response: missingParams, now: T0, expect: { outcome: 'unavailable', verified: false } });
+  neg({ name: 'details_plain_with_params_signed', ...dBase, response: detailsBody('plain', st('plain', T0, AUDIENCE, signingCurrent, { params: paramsString(params) })), now: T0, expect: { outcome: 'unavailable', verified: false, incident: 'details_signature' } });
+}
 neg({ name: 'details_promoted_key_not_pinned', ...dBase, pinned_keys: [b64(signingCurrent.publicKey)], response: detailsBody('secure', st('secure', T0, AUDIENCE, signingNext), T0, signingNext), now: T0, expect: { outcome: 'unavailable', verified: false, incident: 'details_signature' } });
 
 // State change against the session snapshot (8.6).
@@ -745,6 +857,47 @@ neg({ name: 'blocks_wrong_declared_size', ...fBase, wire_hex: hex(compactWire), 
   neg({ name: 'blocks_empty_wire', ...fBase, wire_hex: '', expected_size: null, final: true, expect: { error: 'file_invalid' } });
 }
 
+// Plain sending decision (8.5): local and published exclusion lists must both match.
+const pa = (name, local, path, allowed) => neg({ name, kind: 'plain_allowed', published: EXCLUDED, local, path, expect: { allowed } });
+pa('plain_allowed_both_lists', ['/api/v1/public/**'], '/api/v1/public/links', true);
+pa('plain_refused_not_published', ['/api/v1/**'], '/api/v1/notes', false);
+pa('plain_refused_not_local', [], '/api/v1/public/links', false);
+
+// Direction separation (6.7): a key of one direction never opens the other.
+{
+  const resKey = minuteKey(binding, minuteId(T0), 'res');
+  const plain = requestEnvelope({ method: 'POST', path: '/api/v1/notes', query: '', minute: minuteId(T0), dataJson: 'null' });
+  neg({ name: 'request_sealed_with_response_key', kind: 'open_request', binding_hex: hex(binding), payload: sealPayload(utf8(plain), resKey, det('nonce/direction-req', 24)), now: T0, request: { method: 'POST', path: '/api/v1/notes', query: '' }, expect: { error: 'invalid_payload' } });
+  const reqKey = minuteKey(binding, minuteId(T0), 'req');
+  const rplain = responseEnvelope({ rid: reqPost.nonce_b64, method: 'POST', path: '/api/v1/notes', minute: minuteId(T0), status: 200, dataJson: 'null' });
+  neg({ name: 'response_sealed_with_request_key', kind: 'open_response', binding_hex: hex(binding), payload: sealPayload(utf8(rplain), reqKey, det('nonce/direction-res', 24)), now: T0, http_status: 200, request: { nonce_b64: reqPost.nonce_b64, method: 'POST', path: '/api/v1/notes' }, expect: { error: 'response_invalid' } });
+}
+
+// Strict JSON (6.11): duplicate keys, lone surrogates, invalid UTF-8, non-integer transport numbers.
+{
+  const reqKey = minuteKey(binding, minuteId(T0), 'req');
+  const resKey = minuteKey(binding, minuteId(T0), 'res');
+  const ctx = { method: 'POST', path: '/api/v1/notes', query: '' };
+  const head = `{"v":"${VERSION}","method":"POST","path":"/api/v1/notes","query":"","minute":"${minuteId(T0)}"`;
+  const jr = (name, bytes, error) => neg({ name, kind: 'open_request', binding_hex: hex(binding), payload: sealPayload(bytes, reqKey, det(`nonce/${name}`, 24)), now: T0, request: ctx, expect: error ? { error } : { ok: true, minute: minuteId(T0) } });
+  jr('json_duplicate_top_level_key', utf8(head + ',"path":"/api/v1/users","data":null}'), 'invalid_payload');
+  jr('json_duplicate_nested_key', utf8(head + ',"data":{"role":"user","role":"admin"}}'), 'invalid_payload');
+  jr('json_lone_surrogate', utf8(head + ',"data":"\\ud800"}'), 'invalid_payload');
+  jr('json_paired_surrogate_ok', utf8(head + ',"data":"\\ud83d\\ude00"}'), null);
+  jr('json_invalid_utf8', concat(utf8(head + ',"data":"'), new Uint8Array([0xc3, 0x28]), utf8('"}')), 'invalid_payload');
+  jr('json_trailing_garbage', utf8(head + ',"data":null}x'), 'invalid_payload');
+  const rhead = `{"v":"${VERSION}","rid":"${reqPost.nonce_b64}","method":"POST","path":"/api/v1/notes","minute":"${minuteId(T0)}"`;
+  const js = (name, text, error) => neg({ name, kind: 'open_response', binding_hex: hex(binding), payload: sealPayload(utf8(text), resKey, det(`response-nonce/${name}`, 24)), now: T0, http_status: 200, request: { nonce_b64: reqPost.nonce_b64, method: 'POST', path: '/api/v1/notes' }, expect: error ? { error } : { ok: true, status: 200 } });
+  js('json_status_integer_ok', rhead + ',"status":200,"headers":{},"data":null}', null);
+  js('json_status_fraction', rhead + ',"status":200.0,"headers":{},"data":null}', 'response_invalid');
+  js('json_status_exponent', rhead + ',"status":2e2,"headers":{},"data":null}', 'response_invalid');
+  js('json_status_string', rhead + ',"status":"200","headers":{},"data":null}', 'response_invalid');
+  js('json_status_duplicate', rhead + ',"status":500,"status":200,"headers":{},"data":null}', 'response_invalid');
+  js('json_headers_not_strings', rhead + ',"status":200,"headers":{"location":7},"data":null}', 'response_invalid');
+  js('json_headers_uppercase_name', rhead + ',"status":200,"headers":{"Location":"/x"},"data":null}', 'response_invalid');
+  js('json_headers_missing', rhead + ',"status":200,"data":null}', 'response_invalid');
+}
+
 // Segment bounds (9.5).
 const sb = (name, size, segment, expect) => neg({ name, kind: 'segment_bounds', size, segment_size: DL_SEGMENT, block_size: 65536, ...(segment === undefined ? {} : { segment }), expect });
 sb('segment_empty_file', 0, 0, { segments: 1, offset: 0, length: 0, first_block: 0, final: true });
@@ -775,6 +928,7 @@ mc('raw_body_ok', 'proof_with_body', [], { body: reqRawBody.body }, { ok: true }
 mc('raw_body_descriptor_without_body', 'proof', [], { body: reqRawBody.body }, { error: 'file_manifest' });
 mc('raw_body_missing_descriptor', 'proof_with_body', [], {}, { error: 'plain_body' });
 mc('raw_body_wrong_block_size', 'proof_with_body', [], { body: { ...reqRawBody.body, block_size: 1 } }, { error: 'file_manifest' });
+mc('raw_body_missing_type', 'proof_with_body', [], { body: { prefix: reqRawBody.body.prefix, block_size: 65536, size: 100 } }, { error: 'file_manifest' });
 
 add('negative.json', {
   description: 'Verification vectors: each case runs one procedure of the spec and states the expected outcome (success or error code).',
@@ -788,7 +942,8 @@ add('negative.json', {
     open_blocks: 'receiver opens a run of file blocks (9.4)',
     state_change: 'client compares a verified details outcome with the session snapshot (8.6)',
     segment_bounds: 'server computes the segment of a download, or refuses it (9.5)',
-    manifest_check: 'server checks envelope file fields against the carrier and parts (7.2.1, 9.3)'
+    manifest_check: 'server checks envelope file fields against the carrier and parts (7.2.1, 9.3)',
+    plain_allowed: 'client decides whether a route may be sent in plain on SECURE (8.5)'
   },
   cases: negatives
 });
@@ -812,7 +967,7 @@ for (const [name, content] of Object.entries(files)) {
     writeFileSync(path, body);
   }
 }
-const count = Object.values(files).reduce((n, f) => n + (f.cases?.length ?? 0) + (f.equal?.length ?? 0) + (f.paths?.length ?? 0), 0);
+const count = Object.values(files).reduce((n, f) => n + (f.cases?.length ?? 0) + (f.equal?.length ?? 0) + (f.paths?.length ?? 0) + (f.invalid?.length ?? 0), 0);
 if (CHECK && differ) {
   console.error(`${differ} vector file(s) differ from the generator output`);
   process.exit(1);

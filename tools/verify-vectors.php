@@ -87,9 +87,38 @@ function handshakeMessage(string $id, string $pub, string $expiresAt, string $au
     return V . "\nhandshake\n{$id}\n{$pub}\n{$expiresAt}\n{$audience}";
 }
 
-function detailsMessage(string $state, string $kid, string $pub, string $signedAt, string $audience): string
+function detailsMessage(string $state, string $kid, string $pub, string $signedAt, string $audience, string $params, string $exclusions): string
 {
-    return V . "\ndetails\n{$state}\n{$kid}\n{$pub}\n{$signedAt}\n{$audience}";
+    return V . "\ndetails\n{$state}\n{$kid}\n{$pub}\n{$signedAt}\n{$audience}\n{$params}\n{$exclusions}";
+}
+
+const PARAM_ORDER = ['block_size', 'segment_size', 'parallel_segments', 'window_minutes', 'nonce_bytes', 'replay_ttl'];
+
+function paramsString(mixed $p): ?string
+{
+    if (!is_array($p)) {
+        return null;
+    }
+    $parts = [];
+    foreach (PARAM_ORDER as $k) {
+        if (!is_int($p[$k] ?? null) || $p[$k] < 1) {
+            return null;
+        }
+        $parts[] = "{$k}={$p[$k]}";
+    }
+
+    return implode(';', $parts);
+}
+
+function exclusionsDigest(mixed $list): ?string
+{
+    if (!is_array($list) || !array_is_list($list) || array_filter($list, fn ($x) => !is_string($x)) !== []) {
+        return null;
+    }
+    $list = array_values(array_unique($list));
+    sort($list, SORT_STRING);
+
+    return substr(hash('sha256', implode("\n", $list)), 0, 32);
 }
 
 function bindingKey(string $secret, string $peerPublic, bool $serverSide): string
@@ -111,9 +140,13 @@ function bindingKey(string $secret, string $peerPublic, bool $serverSide): strin
     return sodium_crypto_generichash(V . '/binding' . $client . $server, $shared, 32);
 }
 
-function minuteKey(string $binding, string $minute): string
+function minuteKey(string $binding, string $minute, string $dir): string
 {
-    return sodium_crypto_generichash(V . '/minute/' . $minute, $binding, 32);
+    if ($dir !== 'req' && $dir !== 'res') {
+        throw new LogicException('direction');
+    }
+
+    return sodium_crypto_generichash(V . "/minute/{$dir}/" . $minute, $binding, 32);
 }
 
 function fileKey(string $minuteKey, string $prefix): string
@@ -158,7 +191,7 @@ function requestEnvelope(array $c): string
         $files = ',"files":{' . implode(',', $parts) . '}';
     }
     $body = isset($c['body'])
-        ? ',"body":{"prefix":' . j($c['body']['prefix']) . ',"block_size":' . j($c['body']['block_size']) . ',"size":' . j($c['body']['size']) . '}'
+        ? ',"body":{"prefix":' . j($c['body']['prefix']) . ',"block_size":' . j($c['body']['block_size']) . ',"size":' . j($c['body']['size']) . ',"type":' . j($c['body']['type']) . '}'
         : '';
 
     return '{"v":' . j(V) . ',"method":' . j($c['method']) . ',"path":' . j($c['path']) . ',"query":' . j($c['query'])
@@ -181,7 +214,112 @@ function responseEnvelope(array $c): string
 
     return '{"v":' . j(V) . ',"rid":' . j($c['request_nonce_b64']) . ',"method":' . j($c['request_method'])
         . ',"path":' . j($c['request_path']) . ',"minute":' . j($c['minute']) . ',"status":' . j($c['status'])
-        . $file . ',"data":' . $c['data_json'] . '}';
+        . ',"headers":' . headersJson($c['headers']) . $file . ',"data":' . $c['data_json'] . '}';
+}
+
+function headersJson(array $h): string
+{
+    ksort($h, SORT_STRING);
+    $parts = [];
+    foreach ($h as $k => $v) {
+        $parts[] = j((string) $k) . ':' . j($v);
+    }
+
+    return '{' . implode(',', $parts) . '}';
+}
+
+// Strict JSON (6.11): valid UTF-8, no duplicate keys, no lone surrogates, nothing after the value.
+function strictJson(string $text): mixed
+{
+    if (!mb_check_encoding($text, 'UTF-8')) {
+        throw new ProtocolError('json');
+    }
+    try {
+        $value = json_decode($text, true, 512, JSON_THROW_ON_ERROR);
+    } catch (JsonException) {
+        throw new ProtocolError('json');
+    }
+    $i = 0;
+    scanValue($text, $i);
+    skipWs($text, $i);
+    if ($i !== strlen($text)) {
+        throw new ProtocolError('json');
+    }
+
+    return $value;
+}
+
+function skipWs(string $t, int &$i): void
+{
+    while ($i < strlen($t) && strpos(" \t\r\n", $t[$i]) !== false) {
+        $i++;
+    }
+}
+
+function scanString(string $t, int &$i): string
+{
+    $start = $i++;
+    while ($t[$i] !== '"') {
+        $i += $t[$i] === '\\' ? 2 : 1;
+    }
+    $i++;
+
+    return json_decode(substr($t, $start, $i - $start));
+}
+
+function scanValue(string $t, int &$i): void
+{
+    skipWs($t, $i);
+    $c = $t[$i];
+    if ($c === '{') {
+        $i++;
+        $keys = [];
+        skipWs($t, $i);
+        if ($t[$i] === '}') {
+            $i++;
+
+            return;
+        }
+        while (true) {
+            skipWs($t, $i);
+            $k = scanString($t, $i);
+            if (isset($keys[$k])) {
+                throw new ProtocolError('json');
+            }
+            $keys[$k] = true;
+            skipWs($t, $i);
+            $i++; // ':'
+            scanValue($t, $i);
+            skipWs($t, $i);
+            if ($t[$i++] === '}') {
+                return;
+            }
+        }
+    }
+    if ($c === '[') {
+        $i++;
+        skipWs($t, $i);
+        if ($t[$i] === ']') {
+            $i++;
+
+            return;
+        }
+        while (true) {
+            scanValue($t, $i);
+            skipWs($t, $i);
+            if ($t[$i++] === ']') {
+                return;
+            }
+        }
+    }
+    if ($c === '"') {
+        scanString($t, $i);
+
+        return;
+    }
+    while ($i < strlen($t) && strpos(",]} \t\r\n", $t[$i]) === false) {
+        $i++;
+    }
 }
 
 function pattern(int $n, int $seed): string
@@ -211,7 +349,8 @@ function normalizeQuery(string $query): array
         [$name, $value] = array_pad(explode('=', $part, 2), 2, '');
         $pairs[] = [percentDecode($name), percentDecode($value)];
     }
-    usort($pairs, fn ($a, $b) => strcmp($a[0], $b[0]) ?: strcmp($a[1], $b[1]));
+    // Stable sort by name only: values keep their order per name (usort is stable since PHP 8.0).
+    usort($pairs, fn ($a, $b) => strcmp($a[0], $b[0]));
 
     return $pairs;
 }
@@ -224,15 +363,19 @@ function percentDecode(string $s): string
 }
 
 /** @return array{envelope: array, nonce: string, minute: string, key: string} */
-function tryOpen(string $binding, string $box, string $nonce, int $at, string $mismatchCode, string $invalidCode): ?array
+function tryOpen(string $binding, string $box, string $nonce, int $at, string $mismatchCode, string $invalidCode, string $dir): ?array
 {
     $minute = minuteId($at);
-    $key = minuteKey($binding, $minute);
+    $key = minuteKey($binding, $minute, $dir);
     $plain = sodium_crypto_secretbox_open($box, $nonce, $key);
     if ($plain === false) {
         return null;
     }
-    $envelope = json_decode($plain, true);
+    try {
+        $envelope = strictJson($plain);
+    } catch (ProtocolError) {
+        throw new ProtocolError($invalidCode);
+    }
     if (!is_array($envelope) || array_is_list($envelope) || ($envelope['v'] ?? null) !== V) {
         throw new ProtocolError($invalidCode);
     }
@@ -257,7 +400,7 @@ function openRequestPayload(string $binding, string $payload, int $now, int $pro
 {
     [$nonce, $box] = splitPayload($payload, 'invalid_payload');
     foreach ([0, -60, 60] as $delta) {
-        $opened = tryOpen($binding, $box, $nonce, $now + $delta, 'window_expired', 'invalid_payload');
+        $opened = tryOpen($binding, $box, $nonce, $now + $delta, 'window_expired', 'invalid_payload', 'req');
         if ($opened !== null) {
             $e = $opened['envelope'];
             if (!is_string($e['method'] ?? null) || !is_string($e['path'] ?? null) || !is_string($e['query'] ?? null)) {
@@ -268,7 +411,7 @@ function openRequestPayload(string $binding, string $payload, int $now, int $pro
         }
     }
     for ($offset = -$probe; $offset <= $probe; $offset++) {
-        if (abs($offset) > 1 && sodium_crypto_secretbox_open($box, $nonce, minuteKey($binding, minuteId($now + $offset * 60))) !== false) {
+        if (abs($offset) > 1 && sodium_crypto_secretbox_open($box, $nonce, minuteKey($binding, minuteId($now + $offset * 60), 'req')) !== false) {
             throw new ProtocolError('window_expired');
         }
     }
@@ -317,7 +460,16 @@ function openRequest(array $c): array
         if (!$ok) {
             throw new ProtocolError('route_signature');
         }
+        if (isset($c['bff_routes']) && !routeAllowed($c['bff_routes'][$headers['x-sealcomms-client']] ?? [], $headers['x-sealcomms-route'], $method, normalizePath($path))) {
+            throw new ProtocolError('route_not_allowed');
+        }
         [$method, $path] = array_pad(explode(' ', $headers['x-sealcomms-route'], 2), 2, '');
+    }
+    if (array_key_exists('session_bff_client', $c)) {
+        $client = isset($headers['x-sealcomms-route']) ? $headers['x-sealcomms-client'] : null;
+        if ($client !== $c['session_bff_client']) {
+            throw new ProtocolError('client_mismatch');
+        }
     }
 
     if (strtoupper($e['method']) !== strtoupper($method)
@@ -329,12 +481,184 @@ function openRequest(array $c): array
     return $opened;
 }
 
+// Route patterns (4.6): returns captures, or null when there is no match; throws on an invalid pattern.
+function patternSegments(string $pattern): array
+{
+    if ($pattern === '') {
+        throw new InvalidArgumentException('empty');
+    }
+    $isPath = $pattern[0] === '/';
+    $segments = $isPath ? ($pattern === '/' ? [] : explode('/', substr($pattern, 1))) : explode('.', $pattern);
+    $names = [];
+    foreach ($segments as $seg) {
+        if (preg_match('/^\{([a-z_][a-z0-9_]*)\}$/', $seg, $m)) {
+            if (isset($names[$m[1]])) {
+                throw new InvalidArgumentException('duplicate placeholder');
+            }
+            $names[$m[1]] = true;
+        } elseif ($seg !== '*' && $seg !== '**' && (str_contains($seg, '*') || str_contains($seg, '{') || str_contains($seg, '}'))) {
+            throw new InvalidArgumentException('segment');
+        }
+    }
+
+    return [$isPath, $segments];
+}
+
+function matchPattern(string $pattern, string $subjectType, string $subject): ?array
+{
+    [$isPath, $pats] = patternSegments($pattern);
+    if ($isPath !== ($subjectType === 'path')) {
+        return null;
+    }
+    $subs = $isPath ? ($subject === '/' ? [] : explode('/', substr($subject, 1))) : explode('.', $subject);
+
+    return matchSegments($pats, $subs);
+}
+
+function matchSegments(array $pats, array $subs): ?array
+{
+    if ($pats === []) {
+        return $subs === [] ? [] : null;
+    }
+    $p = $pats[0];
+    if ($p === '**') {
+        for ($k = 0; $k <= count($subs); $k++) {
+            $r = matchSegments(array_slice($pats, 1), array_slice($subs, $k));
+            if ($r !== null) {
+                return $r;
+            }
+        }
+
+        return null;
+    }
+    if ($subs === []) {
+        return null;
+    }
+    $s = $subs[0];
+    $captures = [];
+    if ($p === '*') {
+        if ($s === '') {
+            return null;
+        }
+    } elseif (preg_match('/^\{(.+)\}$/', $p, $m)) {
+        if ($s === '') {
+            return null;
+        }
+        $captures[$m[1]] = $s;
+    } elseif ($p !== $s) {
+        return null;
+    }
+    $rest = matchSegments(array_slice($pats, 1), array_slice($subs, 1));
+
+    return $rest === null ? null : $captures + $rest;
+}
+
+function routeAllowed(array $entries, string $browserRoute, string $apiMethod, string $apiPath): bool
+{
+    [$bMethod, $bPath] = array_pad(explode(' ', $browserRoute, 2), 2, '');
+    foreach ($entries as $e) {
+        [$pbm, $pbp] = explode(' ', $e['browser'], 2);
+        [$pam, $pap] = explode(' ', $e['api'], 2);
+        if (($pbm !== '*' && $pbm !== strtoupper($bMethod)) || ($pam !== '*' && $pam !== strtoupper($apiMethod))) {
+            continue;
+        }
+        $bc = matchPattern($pbp, 'path', normalizePath($bPath));
+        $ac = matchPattern($pap, 'path', $apiPath);
+        if ($bc === null || $ac === null) {
+            continue;
+        }
+        $same = true;
+        foreach ($ac as $name => $value) {
+            if (!array_key_exists($name, $bc) || $bc[$name] !== $value) {
+                $same = false;
+            }
+        }
+        if ($same) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+function plainAllowed(array $published, array $local, string $path): bool
+{
+    $hit = fn (array $list) => array_filter($list, fn ($p) => matchPattern($p, 'path', $path) !== null) !== [];
+
+    return $hit($published) && $hit($local);
+}
+
+// Client IP and rate key (13.3).
+function inCidr(string $ip, string $cidr): bool
+{
+    [$net, $bits] = array_pad(explode('/', $cidr, 2), 2, null);
+    $a = @inet_pton($ip);
+    $b = @inet_pton($net);
+    if ($a === false || $b === false || strlen($a) !== strlen($b)) {
+        return false;
+    }
+    $bits = $bits === null ? strlen($a) * 8 : (int) $bits;
+    $bytes = intdiv($bits, 8);
+    if (substr($a, 0, $bytes) !== substr($b, 0, $bytes)) {
+        return false;
+    }
+    $rem = $bits % 8;
+
+    return $rem === 0 || ((ord($a[$bytes]) ^ ord($b[$bytes])) & (0xff << (8 - $rem)) & 0xff) === 0;
+}
+
+function canonicalIp(string $ip): ?string
+{
+    $raw = @inet_pton(trim($ip));
+    if ($raw === false) {
+        return null;
+    }
+    if (strlen($raw) === 16 && substr($raw, 0, 12) === str_repeat("\0", 10) . "\xff\xff") {
+        return inet_ntop(substr($raw, 12));
+    }
+
+    return inet_ntop($raw);
+}
+
+function clientIp(string $peer, array $trusted, ?string $xff): string
+{
+    $peer = canonicalIp($peer);
+    $isTrusted = fn (string $ip) => array_filter($trusted, fn ($c) => inCidr($ip, $c)) !== [];
+    if (!$isTrusted($peer) || $xff === null) {
+        return $peer;
+    }
+    $client = $peer;
+    $entries = array_reverse(array_map('trim', explode(',', $xff)));
+    foreach ($entries as $entry) {
+        $ip = canonicalIp($entry);
+        if ($ip === null) {
+            return $client;
+        }
+        $client = $ip;
+        if (!$isTrusted($ip)) {
+            return $ip;
+        }
+    }
+
+    return $client;
+}
+
+function rateKey(string $ip): string
+{
+    $raw = inet_pton($ip);
+    if (strlen($raw) === 4) {
+        return $ip;
+    }
+
+    return inet_ntop(substr($raw, 0, 8) . str_repeat("\0", 8)) . '/64';
+}
+
 function openResponse(array $c): array
 {
     $binding = hex2bin($c['binding_hex']);
     [$nonce, $box] = splitPayload($c['payload'], 'response_invalid');
     foreach ([0, -60, 60] as $delta) {
-        $opened = tryOpen($binding, $box, $nonce, $c['now'] + $delta, 'response_window', 'response_invalid');
+        $opened = tryOpen($binding, $box, $nonce, $c['now'] + $delta, 'response_window', 'response_invalid', 'res');
         if ($opened === null) {
             continue;
         }
@@ -344,13 +668,28 @@ function openResponse(array $c): array
         }
         // Sealed JSON always travels as HTTP 200; the status inside the envelope is the authoritative one.
         if (($e['method'] ?? null) !== $c['request']['method'] || ($e['path'] ?? null) !== $c['request']['path']
-            || $c['http_status'] !== 200 || !is_int($e['status'] ?? null) || $e['status'] < 100 || $e['status'] > 599) {
+            || $c['http_status'] !== 200 || !is_int($e['status'] ?? null) || $e['status'] < 100 || $e['status'] > 599
+            || !validHeaders($e['headers'] ?? null)) {
             throw new ProtocolError('response_invalid');
         }
 
         return $opened;
     }
     throw new ProtocolError('response_invalid');
+}
+
+function validHeaders(mixed $h): bool
+{
+    if (!is_array($h) || ($h !== [] && array_is_list($h))) {
+        return false;
+    }
+    foreach ($h as $k => $v) {
+        if (!is_string($k) || !preg_match('/^[a-z0-9!#$%&\'*+.^_`|~-]+$/', $k) || !is_string($v)) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 function pinnedKeys(array $list): array
@@ -408,7 +747,8 @@ function decideDetails(array $response, array $pinnedList, string $audience, int
     $state = $d['state'];
     if ($state === 'secure') {
         $pub = is_string($d['public_key'] ?? null) ? unb64($d['public_key']) : null;
-        if ($pub === null || strlen($pub) !== 32 || !is_string($d['key_id'] ?? null) || !is_string($d['signing_key_id'] ?? null)) {
+        if ($pub === null || strlen($pub) !== 32 || !is_string($d['key_id'] ?? null) || !is_string($d['signing_key_id'] ?? null)
+            || paramsString($d['params'] ?? null) === null || exclusionsDigest($d['excluded_routes'] ?? null) === null) {
             return $unavailable;
         }
     }
@@ -423,7 +763,7 @@ function decideDetails(array $response, array $pinnedList, string $audience, int
         return $unavailable + ['incident' => $state === 'plain' ? 'downgrade_attempt' : 'details_signature'];
     }
     $refused = $unavailable + ['incident' => 'details_signature'];
-    $fields = ['state', 'key_id', 'public_key', 'signed_at', 'audience', 'signing_key_id', 'signature'];
+    $fields = ['state', 'key_id', 'public_key', 'signed_at', 'audience', 'params', 'exclusions', 'signing_key_id', 'signature'];
     if (!is_array($statement) || array_filter($fields, fn ($f) => !is_string($statement[$f] ?? null)) !== []) {
         return $refused;
     }
@@ -437,11 +777,12 @@ function decideDetails(array $response, array $pinnedList, string $audience, int
     }
     $consistent = $state === 'secure'
         ? $statement['key_id'] === $d['key_id'] && $statement['public_key'] === $d['public_key']
-        : $statement['key_id'] === '' && $statement['public_key'] === '';
+            && $statement['params'] === paramsString($d['params']) && $statement['exclusions'] === exclusionsDigest($d['excluded_routes'])
+        : $statement['key_id'] === '' && $statement['public_key'] === '' && $statement['params'] === '' && $statement['exclusions'] === '';
     if (!$consistent) {
         return $refused;
     }
-    $message = detailsMessage($state, $statement['key_id'], $statement['public_key'], $statement['signed_at'], $statement['audience']);
+    $message = detailsMessage($state, $statement['key_id'], $statement['public_key'], $statement['signed_at'], $statement['audience'], $statement['params'], $statement['exclusions']);
     $signer = findSigner($message, $statement['signature'], $pinned);
     if ($signer === null) {
         return $refused;
@@ -546,7 +887,7 @@ function manifestCheck(string $carrier, array $parts, array $envelope): void
         if ($carrier !== 'proof_with_body') {
             throw new ProtocolError('file_manifest');
         }
-        fileDescriptorCheck($envelope['body']);
+        bodyDescriptorCheck($envelope['body']);
     }
 }
 
@@ -554,6 +895,14 @@ function fileDescriptorCheck(mixed $d): void
 {
     $prefix = is_array($d) && is_string($d['prefix'] ?? null) ? unb64($d['prefix']) : null;
     if ($prefix === null || strlen($prefix) !== 16 || ($d['block_size'] ?? null) !== 65536 || !is_int($d['size'] ?? null) || $d['size'] < 0) {
+        throw new ProtocolError('file_manifest');
+    }
+}
+
+function bodyDescriptorCheck(mixed $d): void
+{
+    fileDescriptorCheck($d);
+    if (!is_string($d['type'] ?? null) || $d['type'] === '') {
         throw new ProtocolError('file_manifest');
     }
 }
@@ -602,7 +951,9 @@ foreach (load($dir, 'binding.json')['cases'] as $c) {
 $minute = load($dir, 'minute.json');
 foreach ($minute['cases'] as $c) {
     check("minute/{$c['time']}/id", minuteId($c['timestamp']) === $c['minute'] && timeString($c['timestamp']) === $c['time']);
-    check("minute/{$c['time']}/key", bin2hex(minuteKey(hex2bin($minute['binding_hex']), $c['minute'])) === $c['minute_key_hex']);
+    check("minute/{$c['time']}/req-key", bin2hex(minuteKey(hex2bin($minute['binding_hex']), $c['minute'], 'req')) === $c['request_minute_key_hex']);
+    check("minute/{$c['time']}/res-key", bin2hex(minuteKey(hex2bin($minute['binding_hex']), $c['minute'], 'res')) === $c['response_minute_key_hex']);
+    check("minute/{$c['time']}/directions-differ", $c['request_minute_key_hex'] !== $c['response_minute_key_hex']);
 }
 
 // ---- handshake ----
@@ -620,7 +971,7 @@ foreach (load($dir, 'handshake.json')['cases'] as $c) {
 foreach (load($dir, 'details.json')['cases'] as $c) {
     $d = $c['response']['sealcomms'];
     $s = $d['statement'];
-    $msg = detailsMessage($s['state'], $s['key_id'], $s['public_key'], $s['signed_at'], $s['audience']);
+    $msg = detailsMessage($s['state'], $s['key_id'], $s['public_key'], $s['signed_at'], $s['audience'], $s['params'], $s['exclusions']);
     $secret = unb64($c['signing_secret_key_b64']);
     check("details/{$c['name']}/message", $msg === $c['message'] && bin2hex($msg) === $c['message_hex']);
     check("details/{$c['name']}/signature", b64(sodium_crypto_sign_detached($msg, $secret)) === $s['signature']);
@@ -636,7 +987,7 @@ foreach (load($dir, 'details.json')['cases'] as $c) {
 $requests = [];
 foreach (load($dir, 'request-envelope.json')['cases'] as $c) {
     $requests[$c['name']] = $c;
-    $mk = minuteKey(hex2bin($c['binding_hex']), minuteId($c['timestamp']));
+    $mk = minuteKey(hex2bin($c['binding_hex']), minuteId($c['timestamp']), 'req');
     check("request/{$c['name']}/minute", minuteId($c['timestamp']) === $c['minute'] && bin2hex($mk) === $c['minute_key_hex']);
     $plain = requestEnvelope($c);
     check("request/{$c['name']}/plaintext", $plain === $c['plaintext'], $plain);
@@ -647,7 +998,7 @@ foreach (load($dir, 'request-envelope.json')['cases'] as $c) {
 
 // ---- response envelopes ----
 foreach (load($dir, 'response-envelope.json')['cases'] as $c) {
-    $mk = minuteKey(hex2bin($c['binding_hex']), minuteId($c['timestamp']));
+    $mk = minuteKey(hex2bin($c['binding_hex']), minuteId($c['timestamp']), 'res');
     check("response/{$c['name']}/minute-key", bin2hex($mk) === $c['minute_key_hex']);
     $plain = responseEnvelope($c);
     check("response/{$c['name']}/plaintext", $plain === $c['plaintext'], $plain);
@@ -709,6 +1060,27 @@ foreach ($query['equal'] as $i => $c) {
     check("query/equal-{$i}", (normalizeQuery($c['a']) === normalizeQuery($c['b'])) === $c['equal']);
 }
 
+// ---- route patterns ----
+$patterns = load($dir, 'route-patterns.json');
+foreach ($patterns['cases'] as $i => $c) {
+    check("pattern/{$i}/{$c['pattern']}", (matchPattern($c['pattern'], $c['subject_type'], $c['subject']) !== null) === $c['match']);
+}
+foreach ($patterns['invalid'] as $i => $p) {
+    $invalid = false;
+    try {
+        patternSegments($p);
+    } catch (InvalidArgumentException) {
+        $invalid = true;
+    }
+    check("pattern/invalid-{$i}", $invalid, $p);
+}
+
+// ---- client IP ----
+foreach (load($dir, 'client-ip.json')['cases'] as $c) {
+    $ip = clientIp($c['peer'], $c['trusted_proxies'], $c['x_forwarded_for']);
+    check("client-ip/{$c['name']}", $ip === $c['expect']['client_ip'] && rateKey($ip) === $c['expect']['rate_key'], $ip . ' ' . rateKey($ip));
+}
+
 // ---- negative and edge cases ----
 foreach (load($dir, 'negative.json')['cases'] as $c) {
     $label = "negative/{$c['name']}";
@@ -746,6 +1118,9 @@ foreach (load($dir, 'negative.json')['cases'] as $c) {
             $ends = in_array($cur['outcome'], ['secure', 'plain'], true)
                 && ($cur['outcome'] !== $snap['state'] || ($cur['outcome'] === 'secure' && $cur['key_id'] !== $snap['key_id']));
             check($label, $ends === $expect['ends_session']);
+            break;
+        case 'plain_allowed':
+            check($label, plainAllowed($c['published'], $c['local'], $c['path']) === $expect['allowed']);
             break;
         case 'segment_bounds':
             $r = errorOf(function () use ($c, &$out) {

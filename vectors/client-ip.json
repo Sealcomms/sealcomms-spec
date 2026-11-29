@@ -1,0 +1,144 @@
+{
+  "spec": "sealcomms-v1",
+  "file": "client-ip.json",
+  "construction": "peer untrusted -> peer; peer trusted -> walk x-forwarded-for from the right skipping trusted entries; rate key: IPv4 address, IPv6 /64 prefix",
+  "spec_section": "13.3",
+  "cases": [
+    {
+      "name": "untrusted_peer_ignores_xff",
+      "peer": "203.0.113.9",
+      "trusted_proxies": [],
+      "x_forwarded_for": "198.51.100.1",
+      "expect": {
+        "client_ip": "203.0.113.9",
+        "rate_key": "203.0.113.9"
+      }
+    },
+    {
+      "name": "trusted_proxy_uses_xff",
+      "peer": "10.0.0.2",
+      "trusted_proxies": [
+        "10.0.0.0/8"
+      ],
+      "x_forwarded_for": "198.51.100.1",
+      "expect": {
+        "client_ip": "198.51.100.1",
+        "rate_key": "198.51.100.1"
+      }
+    },
+    {
+      "name": "chain_skips_trusted_hops",
+      "peer": "10.0.0.2",
+      "trusted_proxies": [
+        "10.0.0.0/8"
+      ],
+      "x_forwarded_for": "198.51.100.1, 10.0.0.7",
+      "expect": {
+        "client_ip": "198.51.100.1",
+        "rate_key": "198.51.100.1"
+      }
+    },
+    {
+      "name": "spoofed_left_entry_ignored",
+      "peer": "10.0.0.2",
+      "trusted_proxies": [
+        "10.0.0.0/8"
+      ],
+      "x_forwarded_for": "1.1.1.1, 198.51.100.1",
+      "expect": {
+        "client_ip": "198.51.100.1",
+        "rate_key": "198.51.100.1"
+      }
+    },
+    {
+      "name": "all_trusted_uses_leftmost",
+      "peer": "10.0.0.2",
+      "trusted_proxies": [
+        "10.0.0.0/8"
+      ],
+      "x_forwarded_for": "10.0.0.5, 10.0.0.7",
+      "expect": {
+        "client_ip": "10.0.0.5",
+        "rate_key": "10.0.0.5"
+      }
+    },
+    {
+      "name": "trusted_without_xff_uses_peer",
+      "peer": "10.0.0.2",
+      "trusted_proxies": [
+        "10.0.0.0/8"
+      ],
+      "x_forwarded_for": null,
+      "expect": {
+        "client_ip": "10.0.0.2",
+        "rate_key": "10.0.0.2"
+      }
+    },
+    {
+      "name": "invalid_entry_stops_walk",
+      "peer": "10.0.0.2",
+      "trusted_proxies": [
+        "10.0.0.0/8"
+      ],
+      "x_forwarded_for": "garbage, 198.51.100.1",
+      "expect": {
+        "client_ip": "198.51.100.1",
+        "rate_key": "198.51.100.1"
+      }
+    },
+    {
+      "name": "invalid_rightmost_uses_peer",
+      "peer": "10.0.0.2",
+      "trusted_proxies": [
+        "10.0.0.0/8"
+      ],
+      "x_forwarded_for": "198.51.100.1, garbage",
+      "expect": {
+        "client_ip": "10.0.0.2",
+        "rate_key": "10.0.0.2"
+      }
+    },
+    {
+      "name": "ipv6_keyed_by_64",
+      "peer": "2001:db8:1:2:aaaa:bbbb:cccc:dddd",
+      "trusted_proxies": [],
+      "x_forwarded_for": null,
+      "expect": {
+        "client_ip": "2001:db8:1:2:aaaa:bbbb:cccc:dddd",
+        "rate_key": "2001:db8:1:2::/64"
+      }
+    },
+    {
+      "name": "ipv6_same_64_same_key",
+      "peer": "2001:db8:1:2::1",
+      "trusted_proxies": [],
+      "x_forwarded_for": null,
+      "expect": {
+        "client_ip": "2001:db8:1:2::1",
+        "rate_key": "2001:db8:1:2::/64"
+      }
+    },
+    {
+      "name": "ipv4_mapped_is_ipv4",
+      "peer": "::ffff:203.0.113.9",
+      "trusted_proxies": [],
+      "x_forwarded_for": null,
+      "expect": {
+        "client_ip": "203.0.113.9",
+        "rate_key": "203.0.113.9"
+      }
+    },
+    {
+      "name": "ipv6_trusted_cidr",
+      "peer": "2001:db8:ffff::1",
+      "trusted_proxies": [
+        "2001:db8:ffff::/48"
+      ],
+      "x_forwarded_for": "2001:db8:1:2::9",
+      "expect": {
+        "client_ip": "2001:db8:1:2::9",
+        "rate_key": "2001:db8:1:2::/64"
+      }
+    }
+  ]
+}

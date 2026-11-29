@@ -1,7 +1,7 @@
 {
   "spec": "sealcomms-v1",
   "file": "query.json",
-  "construction": "query: split on \"&\", drop empty parts, split at first \"=\", \"+\" -> space, percent-decode bytes, sort by (name, value) bytes; path: strip every trailing \"/\" (an all-slash path becomes \"/\")",
+  "construction": "query: split on \"&\", drop empty parts, split at first \"=\", \"+\" -> space, percent-decode bytes, stable sort by name bytes only (values keep their order per name); path: strip every trailing \"/\" (an all-slash path becomes \"/\")",
   "spec_section": "7.3",
   "cases": [
     {
@@ -24,16 +24,38 @@
       ]
     },
     {
-      "name": "duplicates_kept",
+      "name": "duplicates_keep_order",
       "query": "tag=x&tag=a",
       "normalized": [
         [
           "tag",
-          "a"
+          "x"
         ],
         [
           "tag",
-          "x"
+          "a"
+        ]
+      ]
+    },
+    {
+      "name": "stable_sort_by_name_only",
+      "query": "b=1&a=2&b=0&a=1",
+      "normalized": [
+        [
+          "a",
+          "2"
+        ],
+        [
+          "a",
+          "1"
+        ],
+        [
+          "b",
+          "1"
+        ],
+        [
+          "b",
+          "0"
         ]
       ]
     },
@@ -152,6 +174,21 @@
       "a": "a=1",
       "b": "a=2",
       "equal": false
+    },
+    {
+      "a": "a=1&a=2",
+      "b": "a=2&a=1",
+      "equal": false
+    },
+    {
+      "a": "b=1&a=1&a=2",
+      "b": "a=1&b=1&a=2",
+      "equal": true
+    },
+    {
+      "a": "x[]=1&x[]=2",
+      "b": "x%5B%5D=1&x%5B%5D=2",
+      "equal": true
     }
   ]
 }

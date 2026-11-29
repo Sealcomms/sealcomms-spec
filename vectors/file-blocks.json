@@ -7,9 +7,9 @@
     {
       "name": "upload_100_bytes",
       "purpose": "multipart_upload part f0 of request case multipart_upload",
-      "minute_key_hex": "7da569da90eb23867e34aee037e7d99f913379fc979bcf894145ab3a7539d1ce",
+      "minute_key_hex": "e1dabdb1d5ddd7e7ff632ae57a9bbe52751bf38306e3c17d3d1a31d89aa1874c",
       "prefix_b64": "WvAhsg3oiDdv1VxbOrM1FA==",
-      "file_key_hex": "7d49a2f1c597dd8d888b0a35c1ce4aa93dba153347becf28b26aa242f2ffc624",
+      "file_key_hex": "47235f5f335670ca788d282c05471e0c39ccf6d4be898b2b313fc1ec17be1af6",
       "block_size": 65536,
       "first_block": 0,
       "final": true,
@@ -23,15 +23,15 @@
       "block_count": 1,
       "wire_length": 117,
       "first_block_nonce_hex": "5af021b20de888376fd55c5b3ab335140000000000000000",
-      "wire_hex": "00ee5d91b2afbabc817ed6a9279bf5f271112310d34d87e3475dbe687c280444ec66369cd349ef719b0d29f3a080660f1bb9e3c9a8d68d28c1f8f08d408a1c6ecf4b84ab2bab17688925ff222461656d71819d6f3d917f55a0439eb6a35c677fab5449ceaf5cb2a00860ed79e6dad37219d7ea501f",
-      "wire_sha256": "da2e143737194e02adaf1891f3a6213686e2b56c6032a10d2cd0debf7632e7f4"
+      "wire_hex": "a40bffa2c0b68235d1b12636d67ff4a9d70fafd2def111765d3c206a1e0cf8969712bbb077cbb26c72cfd6a59f87ea8fa2497cd85092fbf1fc4a09d5c47d9d645285db6acba28655c44d64bb9e8fa3ac22206a8241af51957a686014884ec952bca7eabe57f6e1484362dfe4d14760d65bd8b44e78",
+      "wire_sha256": "030dea74d602ff7f2631ef92de00549425f19a01615a62bbac612f87e48d2d73"
     },
     {
       "name": "empty_file",
       "purpose": "an empty file is one final block with no data",
-      "minute_key_hex": "7da569da90eb23867e34aee037e7d99f913379fc979bcf894145ab3a7539d1ce",
+      "minute_key_hex": "e1dabdb1d5ddd7e7ff632ae57a9bbe52751bf38306e3c17d3d1a31d89aa1874c",
       "prefix_b64": "aD6UH7Z7jsActgnnk8XQDw==",
-      "file_key_hex": "6ae994ac37072710df2cb780dad05db6fbbf7e344c3a8bcd629c23baf2a3a8fb",
+      "file_key_hex": "d7223b897fe9a0bf88c9101021e2be129a584d573529c9f86c96bbf55d2a1ef1",
       "block_size": 65536,
       "first_block": 0,
       "final": true,
@@ -45,15 +45,15 @@
       "block_count": 1,
       "wire_length": 17,
       "first_block_nonce_hex": "683e941fb67b8ec01cb609e793c5d00f0000000000000000",
-      "wire_hex": "bc41147105591916450ba4fa6892ba9043",
-      "wire_sha256": "61f3b320c0de2ba4e473793484dabf8ae2a4b215f284036cc31ccf1522ce26c7"
+      "wire_hex": "7606a3d18fcc5ade844b7d4e3c84567bf0",
+      "wire_sha256": "20c5806d699abd219e946e923b30acbe4ae80b1306c1194727f37d0eb3b80035"
     },
     {
       "name": "download_segment_0",
       "purpose": "segment 0 of a 2-segment download (not final, 16 full blocks)",
-      "minute_key_hex": "7da569da90eb23867e34aee037e7d99f913379fc979bcf894145ab3a7539d1ce",
+      "minute_key_hex": "bdd7cce19eda6d3154d66c61a5cef25db4bdb4668e95d1bc06a44eaf9adeadee",
       "prefix_b64": "jhPcE+P4KN+Paac5a8RVDQ==",
-      "file_key_hex": "3d27bbe04c83ab9b4a24ac6580f570ee278a6b6fa922dccd53d48f90fdf28b2b",
+      "file_key_hex": "61bb9bd9a276396f641cf99d7f5fa1e0b75d286d1e959e1ae75ddbbbd0365d81",
       "block_size": 65536,
       "first_block": 0,
       "final": false,
@@ -71,17 +71,17 @@
       "block_count": 16,
       "wire_length": 1048848,
       "first_block_nonce_hex": "8e13dc13e3f828df8f69a7396bc4550d0000000000000000",
-      "first_wire_block_head_hex": "5d561eafe631801d2fb39bbe4d045c5c5a1181ce6a28a8d79564f4542811fafe6f22fa581bfce3a5c872d5425313d83b",
-      "first_wire_block_sha256": "4e0c0869b61f54ca4d9d2ca9df6f0816b38056e46b007d63a5c7d21f77e9cc09",
-      "last_wire_block_sha256": "257ad2e05914fc6ae2e7026dd3b3a9a5eda74032f95f55e394cdd0d1babfde97",
-      "wire_sha256": "ec842775dfe5c8bf36db9ced1062547289b715cd9b40ed668485e0dd4a95d444"
+      "first_wire_block_head_hex": "c4241a57ebcb266555c9dee413ce6448039e693ee7916a840732701a369b79ed269cd26c0fcb9c38625a44051267ac31",
+      "first_wire_block_sha256": "7756762ce3c09fdc11c0a8d801b6c2e7f267bb90e8dad11557372aca39314e09",
+      "last_wire_block_sha256": "dd7a7e167f39f3c4972ced0e84060a86393e177e053f76cba5fabd4b430ac32a",
+      "wire_sha256": "230eccfe03f88e954563edf8e2cb6734a5876357fd620bd6091622165dcac83d"
     },
     {
       "name": "download_segment_1",
       "purpose": "segment 1 (final) of the same download; descriptor in response case download_segment_1_descriptor",
-      "minute_key_hex": "7da569da90eb23867e34aee037e7d99f913379fc979bcf894145ab3a7539d1ce",
+      "minute_key_hex": "bdd7cce19eda6d3154d66c61a5cef25db4bdb4668e95d1bc06a44eaf9adeadee",
       "prefix_b64": "vUlq0gj4dKxu7T93go55sQ==",
-      "file_key_hex": "ede6e84a8fb31b5e392b68135052d96f8df2bc287effb763a7efdc8753713a47",
+      "file_key_hex": "9b9d4bc19d6d359602db50d9a2621d2fd93ed7c52a18ed837d644e8e3d9da4c8",
       "block_size": 65536,
       "first_block": 16,
       "final": true,
@@ -99,17 +99,17 @@
       "block_count": 2,
       "wire_length": 70034,
       "first_block_nonce_hex": "bd496ad208f874ac6eed3f77828e79b10000000000000010",
-      "first_wire_block_head_hex": "dfb5cb406a0703f662b32ce0526b6341f05d13f312691d817f4ee8252fcfddee9cc0041c0420bb4cd04749aefb3a4a12",
-      "first_wire_block_sha256": "c91355dc73829107c2657ec8a228e7d95e810b8baf038d787e016b6e4323dfe3",
-      "last_wire_block_sha256": "85222f8763724e36e226627a457644e4a1a68ecca3f3a2450cdae2929a8571ab",
-      "wire_sha256": "b3714619a70c664466d566c4db1cd9b0f0adea4a284c81930208c14522786539"
+      "first_wire_block_head_hex": "30ea15e776a2733679717a1903e5c19789a7205819ecda85ef35eb6a3a0a134609d8d157a6eee108d3d5fcd8efce8016",
+      "first_wire_block_sha256": "028e913fd25ccafbae0d1f0ded41e4cee247453120c10504fbfb6916564a49eb",
+      "last_wire_block_sha256": "8e4b528c5aa3cba5196d844c6233156598f9a0c187a96bc4f5749587431daff2",
+      "wire_sha256": "29c975120e684b3816453ef5269717948f3aecad3f97a145c3f3bc48dfde0cb0"
     },
     {
       "name": "compact_block_size_64",
       "purpose": "primitive check with block_size 64 (v1 traffic always uses 65536); 150 bytes = 3 blocks",
-      "minute_key_hex": "7da569da90eb23867e34aee037e7d99f913379fc979bcf894145ab3a7539d1ce",
+      "minute_key_hex": "e1dabdb1d5ddd7e7ff632ae57a9bbe52751bf38306e3c17d3d1a31d89aa1874c",
       "prefix_b64": "aD6UH7Z7jsActgnnk8XQDw==",
-      "file_key_hex": "6ae994ac37072710df2cb780dad05db6fbbf7e344c3a8bcd629c23baf2a3a8fb",
+      "file_key_hex": "d7223b897fe9a0bf88c9101021e2be129a584d573529c9f86c96bbf55d2a1ef1",
       "block_size": 64,
       "first_block": 5,
       "final": true,
@@ -123,8 +123,8 @@
       "block_count": 3,
       "wire_length": 201,
       "first_block_nonce_hex": "683e941fb67b8ec01cb609e793c5d00f0000000000000005",
-      "wire_hex": "b223ef244e5c89c86c4e092cc980f518ded1ce5a5b0cb221a95564dbe9791166b32cf921ea846c775275ee6e85fa8fa1e65d24978fde8f662c28dd5701002185da6ce4e7438288eb578f5d6e10d7d1653b5e8d6d25060530ba5086f16388f17aac18ce152516f9e16bf78b4e069084b696179cf286585d21dd45bc9014d85f926bbf81f671e942c78bfd15e4c2b003dfe480e7ca81c019ee9488f8978ac3fbf52c0568c3b9adbc1f0885807d826f65b3694f3a7503be947315215ee922d796baacb0c0e6f5c58f2f62",
-      "wire_sha256": "78a1411251507a0a5654f8d1cfe80bc64e33a2c2247c3602e0c0dd91290ae217"
+      "wire_hex": "1d6cedfe20ba7e68c985d602da094dcf830713985f2e3991def72ed1f223318edb1d6f345e01f2f1148bb556325b1a49af778e8c6478507905d5e45930d9f33e4cb890abef00639f63818376ae5a3b2156d3958c63b310a132f312d49e40a01a16c6fa544c1172e218d1390de3ec426143a0d1f51c5df8afbbb670b254f40830b12fa7063257d3a530ee2c2a9acda7e4ec00792525530c401420992018e269ec0ca4a39d3f16f903d49141f3281d59cdb5dca0e35b185fcef044d3a36212250df6cc208be11c1409ea",
+      "wire_sha256": "700ef20f79e647e3fc2136e9bb0b5da390bb9d899393548d3617ed5fa21c8536"
     }
   ]
 }

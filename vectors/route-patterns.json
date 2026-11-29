@@ -1,0 +1,130 @@
+{
+  "spec": "sealcomms-v1",
+  "file": "route-patterns.json",
+  "construction": "pattern starting with \"/\" = path glob (matches paths only); otherwise route-name glob (matches names only). Segments split on \"/\" (paths) or \".\" (names); \"*\" = exactly one non-empty segment, \"**\" = zero or more segments, \"{name}\" = one non-empty segment captured; other segments literal",
+  "spec_section": "4.6",
+  "cases": [
+    {
+      "pattern": "/api/v1/public/**",
+      "subject_type": "path",
+      "subject": "/api/v1/public/links",
+      "match": true
+    },
+    {
+      "pattern": "/api/v1/public/**",
+      "subject_type": "path",
+      "subject": "/api/v1/public",
+      "match": true
+    },
+    {
+      "pattern": "/api/v1/public/**",
+      "subject_type": "path",
+      "subject": "/api/v1/publicity",
+      "match": false
+    },
+    {
+      "pattern": "/api/v1/webhooks/*",
+      "subject_type": "path",
+      "subject": "/api/v1/webhooks/stripe",
+      "match": true
+    },
+    {
+      "pattern": "/api/v1/webhooks/*",
+      "subject_type": "path",
+      "subject": "/api/v1/webhooks/stripe/retry",
+      "match": false
+    },
+    {
+      "pattern": "/api/v1/webhooks/*",
+      "subject_type": "path",
+      "subject": "/api/v1/webhooks",
+      "match": false
+    },
+    {
+      "pattern": "/api/*/notes",
+      "subject_type": "path",
+      "subject": "/api/v1/notes",
+      "match": true
+    },
+    {
+      "pattern": "/api/**/notes",
+      "subject_type": "path",
+      "subject": "/api/notes",
+      "match": true
+    },
+    {
+      "pattern": "/api/**/notes",
+      "subject_type": "path",
+      "subject": "/api/v1/x/notes",
+      "match": true
+    },
+    {
+      "pattern": "/api/v1/notes",
+      "subject_type": "path",
+      "subject": "/api/v1/Notes",
+      "match": false
+    },
+    {
+      "pattern": "/",
+      "subject_type": "path",
+      "subject": "/",
+      "match": true
+    },
+    {
+      "pattern": "/**",
+      "subject_type": "path",
+      "subject": "/anything/at/all",
+      "match": true
+    },
+    {
+      "pattern": "auth.login",
+      "subject_type": "name",
+      "subject": "auth.login",
+      "match": true
+    },
+    {
+      "pattern": "auth.*",
+      "subject_type": "name",
+      "subject": "auth.login",
+      "match": true
+    },
+    {
+      "pattern": "auth.*",
+      "subject_type": "name",
+      "subject": "auth.password.reset",
+      "match": false
+    },
+    {
+      "pattern": "auth.**",
+      "subject_type": "name",
+      "subject": "auth.password.reset",
+      "match": true
+    },
+    {
+      "pattern": "auth.*",
+      "subject_type": "path",
+      "subject": "/auth/login",
+      "match": false
+    },
+    {
+      "pattern": "/auth/*",
+      "subject_type": "name",
+      "subject": "auth.login",
+      "match": false
+    },
+    {
+      "pattern": "public.*",
+      "subject_type": "name",
+      "subject": "public",
+      "match": false
+    }
+  ],
+  "invalid": [
+    "/api/v1/note*",
+    "/api/**x/a",
+    "auth.lo*in",
+    "",
+    "/api/{}/x",
+    "/api/{id}/{id}"
+  ]
+}

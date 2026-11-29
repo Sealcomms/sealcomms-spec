@@ -1,7 +1,7 @@
 {
   "spec": "sealcomms-v1",
   "file": "minute.json",
-  "construction": "minute = decimal floor(unix_seconds / 60); minute_key = BLAKE2b-256(key=binding, msg=\"sealcomms-v1/minute/\" || minute)",
+  "construction": "minute = decimal floor(unix_seconds / 60); minute_key = BLAKE2b-256(key=binding, msg=\"sealcomms-v1/minute/\" || dir || \"/\" || minute), dir = \"req\" | \"res\"",
   "spec_section": "6.7",
   "binding_hex": "3f272852ef96e12abb3857783ae704158c6f71c2c5aee262a699867623574f4d",
   "cases": [
@@ -9,31 +9,36 @@
       "timestamp": 1795955696,
       "time": "2026-11-29T12:34:56Z",
       "minute": "29932594",
-      "minute_key_hex": "7da569da90eb23867e34aee037e7d99f913379fc979bcf894145ab3a7539d1ce"
+      "request_minute_key_hex": "e1dabdb1d5ddd7e7ff632ae57a9bbe52751bf38306e3c17d3d1a31d89aa1874c",
+      "response_minute_key_hex": "bdd7cce19eda6d3154d66c61a5cef25db4bdb4668e95d1bc06a44eaf9adeadee"
     },
     {
       "timestamp": 1795955636,
       "time": "2026-11-29T12:33:56Z",
       "minute": "29932593",
-      "minute_key_hex": "d148f351b1e82ef99456dc52175f57b72d277d2d69acecd930f165fbbfa79245"
+      "request_minute_key_hex": "22a58c4902d8e00f19b5400bb3bce497b2817c8c8c62895dfed2c3c24bb42669",
+      "response_minute_key_hex": "0fd694a2ec0e79f1c8ebfd36a7bff92e1a8b4366cb09aaa0cce788dfa175ad16"
     },
     {
       "timestamp": 1795955756,
       "time": "2026-11-29T12:35:56Z",
       "minute": "29932595",
-      "minute_key_hex": "704c8bae9055fd5dd9011fd6b4ff723883dd11d27ddd327c4770158535af6b07"
+      "request_minute_key_hex": "d3497e3c2a316810ff3710989ddf476d41dfc3d5e39b7b54cea3e23cb7925672",
+      "response_minute_key_hex": "82e93915c7432be2f95ed1ef1b1a7b49bf7abe7b56c8ff13913328d0489a8c87"
     },
     {
       "timestamp": 1767225600,
       "time": "2026-01-01T00:00:00Z",
       "minute": "29453760",
-      "minute_key_hex": "bc7a69bc94ad28d9003acd13b3d5436678f51c4889f004d6740175168fdbe744"
+      "request_minute_key_hex": "577d51057a4dd624e56047152175fc019a23c6cbafc33185bd3c0da582917dae",
+      "response_minute_key_hex": "dee17a5c95e7803c37d123cdb1fd60a72f93eddfe3f18e8137c8fcfd916b523b"
     },
     {
       "timestamp": 1767225659,
       "time": "2026-01-01T00:00:59Z",
       "minute": "29453760",
-      "minute_key_hex": "bc7a69bc94ad28d9003acd13b3d5436678f51c4889f004d6740175168fdbe744"
+      "request_minute_key_hex": "577d51057a4dd624e56047152175fc019a23c6cbafc33185bd3c0da582917dae",
+      "response_minute_key_hex": "dee17a5c95e7803c37d123cdb1fd60a72f93eddfe3f18e8137c8fcfd916b523b"
     }
   ]
 }
