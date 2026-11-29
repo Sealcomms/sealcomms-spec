@@ -1,0 +1,693 @@
+<?php
+
+// Independent verifier of the sealcomms-v1 vectors, written against SPEC.md with ext-sodium only.
+// Usage: php tools/verify-vectors.php [vectors-dir]
+
+declare(strict_types=1);
+
+const V = 'sealcomms-v1';
+const NONCE_BYTES = 24;
+const MAC_BYTES = 16;
+const BLOCK_OVERHEAD = 17;
+const JSON_FLAGS = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_LINE_TERMINATORS;
+
+final class ProtocolError extends RuntimeException
+{
+}
+
+$dir = $argv[1] ?? __DIR__ . '/../vectors';
+$passed = 0;
+$failures = [];
+
+function check(string $label, bool $ok, string $detail = ''): void
+{
+    global $passed, $failures;
+    if ($ok) {
+        $passed++;
+    } else {
+        $failures[] = $label . ($detail !== '' ? " ({$detail})" : '');
+    }
+}
+
+function load(string $dir, string $name): array
+{
+    $data = json_decode((string) file_get_contents("{$dir}/{$name}"), true, 512, JSON_THROW_ON_ERROR);
+    if (($data['spec'] ?? null) !== V) {
+        throw new RuntimeException("{$name}: wrong spec tag");
+    }
+
+    return $data;
+}
+
+// ---- primitives (SPEC.md section 6) ----
+
+function b64(string $raw): string
+{
+    return base64_encode($raw);
+}
+
+// Strict standard base64 with padding: anything else is not a valid encoding.
+function unb64(string $value): ?string
+{
+    if ($value === '' || strlen($value) % 4 !== 0 || !preg_match('/^[A-Za-z0-9+\/]+={0,2}$/', $value)) {
+        return $value === '' ? '' : null;
+    }
+    $raw = base64_decode($value, true);
+
+    return $raw === false || base64_encode($raw) !== $value ? null : $raw;
+}
+
+function timeString(int $t): string
+{
+    return gmdate('Y-m-d\TH:i:s\Z', $t);
+}
+
+function parseTime(mixed $value): ?int
+{
+    if (!is_string($value) || !preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/', $value)) {
+        return null;
+    }
+    $dt = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i:s\Z', $value, new DateTimeZone('UTC'));
+
+    return $dt !== false && timeString($dt->getTimestamp()) === $value ? $dt->getTimestamp() : null;
+}
+
+function minuteId(int $t): string
+{
+    return (string) intdiv($t, 60);
+}
+
+function keyId(string $publicKey): string
+{
+    return substr(hash('sha256', $publicKey), 0, 16);
+}
+
+function handshakeMessage(string $id, string $pub, string $expiresAt, string $audience): string
+{
+    return V . "\nhandshake\n{$id}\n{$pub}\n{$expiresAt}\n{$audience}";
+}
+
+function detailsMessage(string $state, string $kid, string $pub, string $signedAt, string $audience): string
+{
+    return V . "\ndetails\n{$state}\n{$kid}\n{$pub}\n{$signedAt}\n{$audience}";
+}
+
+function bindingKey(string $secret, string $peerPublic, bool $serverSide): string
+{
+    if (strlen($peerPublic) !== SODIUM_CRYPTO_BOX_PUBLICKEYBYTES) {
+        throw new ProtocolError('handshake_invalid');
+    }
+    try {
+        $shared = sodium_crypto_scalarmult($secret, $peerPublic);
+    } catch (SodiumException) {
+        throw new ProtocolError('handshake_invalid');
+    }
+    if (hash_equals(str_repeat("\0", 32), $shared)) {
+        throw new ProtocolError('handshake_invalid');
+    }
+    $own = sodium_crypto_scalarmult_base($secret);
+    [$client, $server] = $serverSide ? [$peerPublic, $own] : [$own, $peerPublic];
+
+    return sodium_crypto_generichash(V . '/binding' . $client . $server, $shared, 32);
+}
+
+function minuteKey(string $binding, string $minute): string
+{
+    return sodium_crypto_generichash(V . '/minute/' . $minute, $binding, 32);
+}
+
+function fileKey(string $minuteKey, string $prefix): string
+{
+    return sodium_crypto_generichash(V . '/file/' . $prefix, $minuteKey, 32);
+}
+
+function blockNonce(string $prefix, int $index): string
+{
+    return $prefix . pack('J', $index);
+}
+
+function seal(string $plain, string $key, string $nonce): string
+{
+    return b64($nonce . sodium_crypto_secretbox($plain, $nonce, $key));
+}
+
+function routeString(string $client, string $route, string $method, string $apiPath, string $minute, string $nonceB64): string
+{
+    return "{$client}\n{$route}\n" . strtoupper($method) . " {$apiPath}\n{$minute}\n{$nonceB64}";
+}
+
+function routeSignature(string $secret, string $string): string
+{
+    return b64(hash_hmac('sha256', $string, $secret, true));
+}
+
+function j(mixed $value): string
+{
+    return json_encode($value, JSON_FLAGS | JSON_THROW_ON_ERROR);
+}
+
+function requestEnvelope(array $c): string
+{
+    $files = '';
+    if (isset($c['files'])) {
+        $parts = [];
+        foreach ($c['files'] as $part => $f) {
+            $parts[] = j($part) . ':{"field":' . j($f['field']) . ',"name":' . j($f['name']) . ',"type":' . j($f['type'])
+                . ',"size":' . j($f['size']) . ',"prefix":' . j($f['prefix']) . ',"block_size":' . j($f['block_size']) . '}';
+        }
+        $files = ',"files":{' . implode(',', $parts) . '}';
+    }
+    $body = isset($c['body'])
+        ? ',"body":{"prefix":' . j($c['body']['prefix']) . ',"block_size":' . j($c['body']['block_size']) . ',"size":' . j($c['body']['size']) . '}'
+        : '';
+
+    return '{"v":' . j(V) . ',"method":' . j($c['method']) . ',"path":' . j($c['path']) . ',"query":' . j($c['query'])
+        . ',"minute":' . j($c['minute'])
+        . (isset($c['segment']) ? ',"segment":' . j($c['segment']) : '')
+        . $files . $body
+        . ',"data":' . $c['data_json'] . '}';
+}
+
+function responseEnvelope(array $c): string
+{
+    $file = '';
+    if (isset($c['file'])) {
+        $d = $c['file'];
+        $file = ',"file":{"name":' . j($d['name']) . ',"type":' . j($d['type']) . ',"size":' . j($d['size'])
+            . ',"segment":' . j($d['segment']) . ',"segments":' . j($d['segments']) . ',"segment_size":' . j($d['segment_size'])
+            . ',"first_block":' . j($d['first_block']) . ',"block_size":' . j($d['block_size'])
+            . ',"prefix":' . j($d['prefix']) . ',"etag":' . j($d['etag']) . '}';
+    }
+
+    return '{"v":' . j(V) . ',"rid":' . j($c['request_nonce_b64']) . ',"method":' . j($c['request_method'])
+        . ',"path":' . j($c['request_path']) . ',"minute":' . j($c['minute']) . ',"status":' . j($c['status'])
+        . $file . ',"data":' . $c['data_json'] . '}';
+}
+
+function pattern(int $n, int $seed): string
+{
+    $out = '';
+    for ($i = 0; $i < $n; $i++) {
+        $out .= chr(($i * 31 + 7 + $seed) & 0xff);
+    }
+
+    return $out;
+}
+
+// ---- procedures (SPEC.md sections 7-9) ----
+
+function normalizePath(string $path): string
+{
+    return $path === '/' ? $path : (rtrim($path, '/') === '' ? '/' : rtrim($path, '/'));
+}
+
+function normalizeQuery(string $query): array
+{
+    $pairs = [];
+    foreach (explode('&', $query) as $part) {
+        if ($part === '') {
+            continue;
+        }
+        [$name, $value] = array_pad(explode('=', $part, 2), 2, '');
+        $pairs[] = [percentDecode($name), percentDecode($value)];
+    }
+    usort($pairs, fn ($a, $b) => strcmp($a[0], $b[0]) ?: strcmp($a[1], $b[1]));
+
+    return $pairs;
+}
+
+function percentDecode(string $s): string
+{
+    $s = str_replace('+', ' ', $s);
+
+    return preg_replace_callback('/%([0-9A-Fa-f]{2})/', fn ($m) => chr(hexdec($m[1])), $s);
+}
+
+/** @return array{envelope: array, nonce: string, minute: string, key: string} */
+function tryOpen(string $binding, string $box, string $nonce, int $at, string $mismatchCode, string $invalidCode): ?array
+{
+    $minute = minuteId($at);
+    $key = minuteKey($binding, $minute);
+    $plain = sodium_crypto_secretbox_open($box, $nonce, $key);
+    if ($plain === false) {
+        return null;
+    }
+    $envelope = json_decode($plain, true);
+    if (!is_array($envelope) || array_is_list($envelope) || ($envelope['v'] ?? null) !== V) {
+        throw new ProtocolError($invalidCode);
+    }
+    if (($envelope['minute'] ?? null) !== $minute) {
+        throw new ProtocolError($mismatchCode);
+    }
+
+    return ['envelope' => $envelope, 'nonce' => $nonce, 'minute' => $minute, 'key' => $key];
+}
+
+function splitPayload(string $payload, string $code): array
+{
+    $raw = unb64($payload);
+    if ($raw === null || strlen($raw) < NONCE_BYTES + MAC_BYTES) {
+        throw new ProtocolError($code);
+    }
+
+    return [substr($raw, 0, NONCE_BYTES), substr($raw, NONCE_BYTES)];
+}
+
+function openRequestPayload(string $binding, string $payload, int $now): array
+{
+    [$nonce, $box] = splitPayload($payload, 'invalid_payload');
+    foreach ([0, -60, 60] as $delta) {
+        $opened = tryOpen($binding, $box, $nonce, $now + $delta, 'window_expired', 'invalid_payload');
+        if ($opened !== null) {
+            $e = $opened['envelope'];
+            if (!is_string($e['method'] ?? null) || !is_string($e['path'] ?? null) || !is_string($e['query'] ?? null)) {
+                throw new ProtocolError('invalid_payload');
+            }
+
+            return $opened;
+        }
+    }
+    for ($offset = -10; $offset <= 10; $offset++) {
+        if (abs($offset) > 1 && sodium_crypto_secretbox_open($box, $nonce, minuteKey($binding, minuteId($now + $offset * 60))) !== false) {
+            throw new ProtocolError('window_expired');
+        }
+    }
+    throw new ProtocolError('invalid_payload');
+}
+
+function verifyRoute(array $secrets, ?string $client, string $route, string $method, string $path, string $nonceB64, ?string $signature, int $now): bool
+{
+    if ($client === null || $signature === null || !isset($secrets[$client])) {
+        return false;
+    }
+    foreach ([0, -60, 60] as $delta) {
+        $expected = routeSignature($secrets[$client], routeString($client, $route, $method, normalizePath($path), minuteId($now + $delta), $nonceB64));
+        if (hash_equals($expected, $signature)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+function openRequest(array $c): array
+{
+    $binding = hex2bin($c['binding_hex']);
+    $opened = openRequestPayload($binding, $c['payload'], $c['now']);
+    $e = $opened['envelope'];
+    $req = $c['request'];
+    $method = $req['method'];
+    $path = $req['path'];
+    $headers = $req['headers'] ?? [];
+
+    if (isset($headers['x-sealcomms-route'])) {
+        $ok = verifyRoute(
+            $c['bff_secrets'] ?? [],
+            $headers['x-sealcomms-client'] ?? null,
+            $headers['x-sealcomms-route'],
+            $method,
+            $path,
+            b64($opened['nonce']),
+            $headers['x-sealcomms-route-signature'] ?? null,
+            $c['now']
+        );
+        if (!$ok) {
+            throw new ProtocolError('route_signature');
+        }
+        [$method, $path] = array_pad(explode(' ', $headers['x-sealcomms-route'], 2), 2, '');
+    }
+
+    if (strtoupper($e['method']) !== strtoupper($method)
+        || normalizePath($e['path']) !== normalizePath($path)
+        || normalizeQuery($e['query']) !== normalizeQuery($req['query'])) {
+        throw new ProtocolError('route_mismatch');
+    }
+
+    return $opened;
+}
+
+function openResponse(array $c): array
+{
+    $binding = hex2bin($c['binding_hex']);
+    [$nonce, $box] = splitPayload($c['payload'], 'response_invalid');
+    foreach ([0, -60, 60] as $delta) {
+        $opened = tryOpen($binding, $box, $nonce, $c['now'] + $delta, 'response_window', 'response_invalid');
+        if ($opened === null) {
+            continue;
+        }
+        $e = $opened['envelope'];
+        if (($e['rid'] ?? null) !== $c['request']['nonce_b64']) {
+            throw new ProtocolError('rid_mismatch');
+        }
+        if (($e['method'] ?? null) !== $c['request']['method'] || ($e['path'] ?? null) !== $c['request']['path']
+            || ($e['status'] ?? null) !== $c['http_status']) {
+            throw new ProtocolError('response_invalid');
+        }
+
+        return $opened;
+    }
+    throw new ProtocolError('response_invalid');
+}
+
+function pinnedKeys(array $list): array
+{
+    return array_values(array_filter(array_map(fn ($k) => ($raw = unb64($k)) !== null && strlen($raw) === 32 ? $raw : null, $list)));
+}
+
+function findSigner(string $message, mixed $signatureB64, array $pinned): ?string
+{
+    $sig = is_string($signatureB64) ? unb64($signatureB64) : null;
+    if ($sig === null || strlen($sig) !== SODIUM_CRYPTO_SIGN_BYTES) {
+        return null;
+    }
+    foreach ($pinned as $key) {
+        if (sodium_crypto_sign_verify_detached($sig, $message, $key)) {
+            return $key;
+        }
+    }
+
+    return null;
+}
+
+function verifyHandshake(array $h, array $pinnedList, string $audience, int $now): array
+{
+    $invalid = ['result' => 'invalid'];
+    foreach (['id', 'public_key', 'expires_at'] as $field) {
+        if (!is_string($h[$field] ?? null)) {
+            return $invalid;
+        }
+    }
+    $expires = parseTime($h['expires_at']);
+    if ($expires === null || $expires <= $now || $expires > $now + 300) {
+        return $invalid;
+    }
+    $pub = unb64($h['public_key']);
+    if ($pub === null || strlen($pub) !== 32) {
+        return $invalid;
+    }
+    $pinned = pinnedKeys($pinnedList);
+    if ($pinned === []) {
+        return ['result' => 'unverified'];
+    }
+    $signer = findSigner(handshakeMessage($h['id'], $h['public_key'], $h['expires_at'], $audience), $h['signature'] ?? null, $pinned);
+
+    return $signer === null ? $invalid : ['result' => 'ok', 'signing_key_id' => keyId($signer)];
+}
+
+function decideDetails(array $response, array $pinnedList, string $audience, int $now): array
+{
+    $unavailable = ['outcome' => 'unavailable', 'verified' => false];
+    $d = $response['sealcomms'] ?? null;
+    if (!is_array($d) || ($d['version'] ?? null) !== V || !in_array($d['state'] ?? null, ['secure', 'plain', 'misconfigured'], true)) {
+        return $unavailable;
+    }
+    $state = $d['state'];
+    if ($state === 'secure') {
+        $pub = is_string($d['public_key'] ?? null) ? unb64($d['public_key']) : null;
+        if ($pub === null || strlen($pub) !== 32 || !is_string($d['key_id'] ?? null) || !is_string($d['signing_key_id'] ?? null)) {
+            return $unavailable;
+        }
+    }
+    $outcome = $state === 'misconfigured' ? 'unavailable' : $state;
+    $pinned = pinnedKeys($pinnedList);
+    if ($pinned === []) {
+        return ['outcome' => $outcome, 'verified' => false];
+    }
+
+    $statement = $d['statement'] ?? null;
+    if ($statement === null) {
+        return $unavailable + ['incident' => $state === 'plain' ? 'downgrade_attempt' : 'details_signature'];
+    }
+    $refused = $unavailable + ['incident' => 'details_signature'];
+    $fields = ['state', 'key_id', 'public_key', 'signed_at', 'audience', 'signing_key_id', 'signature'];
+    if (!is_array($statement) || array_filter($fields, fn ($f) => !is_string($statement[$f] ?? null)) !== []) {
+        return $refused;
+    }
+    if ($statement['audience'] !== $audience || $statement['state'] !== $state) {
+        return $refused;
+    }
+    $signedAt = parseTime($statement['signed_at']);
+    $window = $state === 'secure' ? 86400 : 300;
+    if ($signedAt === null || abs($now - $signedAt) > $window) {
+        return $refused;
+    }
+    $consistent = $state === 'secure'
+        ? $statement['key_id'] === $d['key_id'] && $statement['public_key'] === $d['public_key']
+        : $statement['key_id'] === '' && $statement['public_key'] === '';
+    if (!$consistent) {
+        return $refused;
+    }
+    $message = detailsMessage($state, $statement['key_id'], $statement['public_key'], $statement['signed_at'], $statement['audience']);
+    $signer = findSigner($message, $statement['signature'], $pinned);
+    if ($signer === null) {
+        return $refused;
+    }
+    $id = keyId($signer);
+    if ($statement['signing_key_id'] !== $id || ($state === 'secure' && $d['signing_key_id'] !== $id)) {
+        return $refused;
+    }
+
+    return ['outcome' => $outcome, 'verified' => true, 'signing_key_id' => $id, 'signed_at' => $signedAt];
+}
+
+function openBlocks(string $wire, string $key, string $prefix, int $firstBlock, int $blockSize, ?int $expectedSize, bool $final): string
+{
+    $step = $blockSize + BLOCK_OVERHEAD;
+    $out = '';
+    $index = $firstBlock;
+    $ended = false;
+    $count = 0;
+    for ($offset = 0; $offset < strlen($wire); $offset += $step) {
+        if ($ended) {
+            throw new ProtocolError('file_invalid');
+        }
+        $cipher = substr($wire, $offset, $step);
+        $plain = sodium_crypto_secretbox_open($cipher, blockNonce($prefix, $index++), $key);
+        if ($plain === false || $plain === '' || ($plain[0] !== "\x00" && $plain[0] !== "\x01")) {
+            throw new ProtocolError('file_invalid');
+        }
+        $last = $plain[0] === "\x01";
+        $data = substr($plain, 1);
+        if (strlen($data) > $blockSize || (!$last && strlen($cipher) !== $step) || ($last && !$final)) {
+            throw new ProtocolError('file_invalid');
+        }
+        $out .= $data;
+        $ended = $last;
+        $count++;
+    }
+    if ($count === 0 || ($final && !$ended) || ($expectedSize !== null && strlen($out) !== $expectedSize)) {
+        throw new ProtocolError('file_invalid');
+    }
+
+    return $out;
+}
+
+function sealBlocks(string $key, string $prefix, string $data, int $firstBlock, int $blockSize, bool $final): array
+{
+    $blocks = [];
+    $offset = 0;
+    $index = $firstBlock;
+    do {
+        $chunk = substr($data, $offset, $blockSize);
+        $offset += strlen($chunk);
+        $last = $final && $offset >= strlen($data);
+        $blocks[] = sodium_crypto_secretbox(($last ? "\x01" : "\x00") . $chunk, blockNonce($prefix, $index++), $key);
+    } while ($offset < strlen($data));
+
+    return $blocks;
+}
+
+function errorOf(callable $fn): ?string
+{
+    try {
+        $fn();
+    } catch (ProtocolError $e) {
+        return $e->getMessage();
+    }
+
+    return null;
+}
+
+// ---- key ids ----
+$keyIds = load($dir, 'key-ids.json');
+$pub = [];
+foreach ($keyIds['cases'] as $c) {
+    if ($c['kind'] === 'x25519') {
+        $p = sodium_crypto_scalarmult_base(unb64($c['secret_key_b64']));
+    } else {
+        $pair = sodium_crypto_sign_seed_keypair(hex2bin($c['seed_hex']));
+        $secret = sodium_crypto_sign_secretkey($pair);
+        check("key-ids/{$c['name']}/secret", b64($secret) === $c['secret_key_b64']);
+        check("key-ids/{$c['name']}/secret-consistent", substr($secret, 32) === sodium_crypto_sign_publickey($pair));
+        $p = sodium_crypto_sign_publickey($pair);
+    }
+    check("key-ids/{$c['name']}/public", b64($p) === $c['public_key_b64']);
+    check("key-ids/{$c['name']}/id", keyId($p) === $c['key_id']);
+    $pub[$c['name']] = $p;
+}
+
+// ---- binding ----
+foreach (load($dir, 'binding.json')['cases'] as $c) {
+    $client = hex2bin($c['client_secret_hex']);
+    $server = hex2bin($c['server_ephemeral_secret_hex']);
+    check("binding/{$c['name']}/client-public", b64(sodium_crypto_scalarmult_base($client)) === $c['client_public_b64']);
+    check("binding/{$c['name']}/server-public", b64(sodium_crypto_scalarmult_base($server)) === $c['server_ephemeral_public_b64']);
+    check("binding/{$c['name']}/shared", bin2hex(sodium_crypto_scalarmult($server, unb64($c['client_public_b64']))) === $c['shared_hex']);
+    check("binding/{$c['name']}/server-side", bin2hex(bindingKey($server, unb64($c['client_public_b64']), true)) === $c['binding_hex']);
+    check("binding/{$c['name']}/client-side", bin2hex(bindingKey($client, unb64($c['server_ephemeral_public_b64']), false)) === $c['binding_hex']);
+}
+
+// ---- minute ----
+$minute = load($dir, 'minute.json');
+foreach ($minute['cases'] as $c) {
+    check("minute/{$c['time']}/id", minuteId($c['timestamp']) === $c['minute'] && timeString($c['timestamp']) === $c['time']);
+    check("minute/{$c['time']}/key", bin2hex(minuteKey(hex2bin($minute['binding_hex']), $c['minute'])) === $c['minute_key_hex']);
+}
+
+// ---- handshake ----
+foreach (load($dir, 'handshake.json')['cases'] as $c) {
+    $h = $c['handshake'];
+    $msg = handshakeMessage($h['id'], $h['public_key'], $h['expires_at'], $c['audience']);
+    $secret = unb64($c['signing_secret_key_b64']);
+    check("handshake/{$c['name']}/message", $msg === $c['message'] && bin2hex($msg) === $c['message_hex']);
+    check("handshake/{$c['name']}/signature", b64(sodium_crypto_sign_detached($msg, $secret)) === $h['signature']);
+    check("handshake/{$c['name']}/key-id", keyId(sodium_crypto_sign_publickey_from_secretkey($secret)) === $h['signing_key_id']);
+    check("handshake/{$c['name']}/id-format", (bool) preg_match('/^[A-Za-z0-9_-]{43}$/', $h['id']));
+}
+
+// ---- details ----
+foreach (load($dir, 'details.json')['cases'] as $c) {
+    $d = $c['response']['sealcomms'];
+    $s = $d['statement'];
+    $msg = detailsMessage($s['state'], $s['key_id'], $s['public_key'], $s['signed_at'], $s['audience']);
+    $secret = unb64($c['signing_secret_key_b64']);
+    check("details/{$c['name']}/message", $msg === $c['message'] && bin2hex($msg) === $c['message_hex']);
+    check("details/{$c['name']}/signature", b64(sodium_crypto_sign_detached($msg, $secret)) === $s['signature']);
+    check("details/{$c['name']}/state", $s['state'] === $d['state']);
+    if ($d['state'] === 'secure') {
+        check("details/{$c['name']}/key-id", keyId(unb64($d['public_key'])) === $d['key_id'] && $s['key_id'] === $d['key_id']);
+    } else {
+        check("details/{$c['name']}/empty-keys", $s['key_id'] === '' && $s['public_key'] === '' && !isset($d['public_key']));
+    }
+}
+
+// ---- request envelopes ----
+$requests = [];
+foreach (load($dir, 'request-envelope.json')['cases'] as $c) {
+    $requests[$c['name']] = $c;
+    $mk = minuteKey(hex2bin($c['binding_hex']), minuteId($c['timestamp']));
+    check("request/{$c['name']}/minute", minuteId($c['timestamp']) === $c['minute'] && bin2hex($mk) === $c['minute_key_hex']);
+    $plain = requestEnvelope($c);
+    check("request/{$c['name']}/plaintext", $plain === $c['plaintext'], $plain);
+    check("request/{$c['name']}/seal", seal($plain, $mk, unb64($c['nonce_b64'])) === $c['payload']);
+    $opened = openRequestPayload(hex2bin($c['binding_hex']), $c['payload'], $c['timestamp']);
+    check("request/{$c['name']}/open", $opened['envelope']['method'] === $c['method'] && $opened['envelope']['data'] === json_decode($c['data_json'], true));
+}
+
+// ---- response envelopes ----
+foreach (load($dir, 'response-envelope.json')['cases'] as $c) {
+    $mk = minuteKey(hex2bin($c['binding_hex']), minuteId($c['timestamp']));
+    check("response/{$c['name']}/minute-key", bin2hex($mk) === $c['minute_key_hex']);
+    $plain = responseEnvelope($c);
+    check("response/{$c['name']}/plaintext", $plain === $c['plaintext'], $plain);
+    check("response/{$c['name']}/seal", seal($plain, $mk, unb64($c['nonce_b64'])) === $c['payload']);
+    $opened = openResponse([
+        'binding_hex' => $c['binding_hex'],
+        'payload' => $c['payload'],
+        'now' => $c['timestamp'],
+        'http_status' => $c['status'],
+        'request' => ['nonce_b64' => $c['request_nonce_b64'], 'method' => $c['request_method'], 'path' => $c['request_path']],
+    ]);
+    check("response/{$c['name']}/open", $opened['envelope']['status'] === $c['status']);
+}
+
+// ---- file blocks ----
+foreach (load($dir, 'file-blocks.json')['cases'] as $c) {
+    $prefix = unb64($c['prefix_b64']);
+    $key = fileKey(hex2bin($c['minute_key_hex']), $prefix);
+    check("file/{$c['name']}/key", bin2hex($key) === $c['file_key_hex']);
+    $p = $c['plaintext'];
+    $data = $p['pattern'] === 'empty' ? '' : pattern($p['length'], $p['seed']);
+    if (isset($p['range'])) {
+        $data = substr($data, $p['range'][0], $p['range'][1] - $p['range'][0]);
+    }
+    check("file/{$c['name']}/plaintext", hash('sha256', $data) === $c['plaintext_sha256'] && strlen($data) === $c['plain_length']);
+    check("file/{$c['name']}/nonce", bin2hex(blockNonce($prefix, $c['first_block'])) === $c['first_block_nonce_hex']);
+    $blocks = sealBlocks($key, $prefix, $data, $c['first_block'], $c['block_size'], $c['final']);
+    $wire = implode('', $blocks);
+    $expectedLength = strlen($data) + max(1, (int) ceil(strlen($data) / $c['block_size'])) * BLOCK_OVERHEAD;
+    check("file/{$c['name']}/length", strlen($wire) === $c['wire_length'] && $expectedLength === $c['wire_length'] && count($blocks) === $c['block_count']);
+    check("file/{$c['name']}/wire", hash('sha256', $wire) === $c['wire_sha256'] && (!isset($c['wire_hex']) || bin2hex($wire) === $c['wire_hex']));
+    if (isset($c['first_wire_block_sha256'])) {
+        check("file/{$c['name']}/edges", hash('sha256', $blocks[0]) === $c['first_wire_block_sha256']
+            && bin2hex(substr($blocks[0], 0, 48)) === $c['first_wire_block_head_hex']
+            && hash('sha256', end($blocks)) === $c['last_wire_block_sha256']);
+    }
+    check("file/{$c['name']}/open", openBlocks($wire, $key, $prefix, $c['first_block'], $c['block_size'], strlen($data), $c['final']) === $data);
+}
+
+// ---- BFF route ----
+$bff = load($dir, 'bff-route.json');
+check('bff/secrets-differ', count(array_unique($bff['secrets'])) === count($bff['secrets']) && min(array_map('strlen', $bff['secrets'])) >= 32);
+foreach ($bff['cases'] as $c) {
+    $str = routeString($c['client'], $c['route'], $c['api_method'], $c['api_path'], minuteId($c['timestamp']), $c['nonce_b64']);
+    check("bff/{$c['name']}/string", $str === $c['string_to_sign'] && $c['minute'] === minuteId($c['timestamp']));
+    check("bff/{$c['name']}/signature", routeSignature($bff['secrets'][$c['client']], $str) === $c['signature']);
+    check("bff/{$c['name']}/verify", verifyRoute($bff['secrets'], $c['client'], $c['route'], $c['api_method'], $c['api_path'], $c['nonce_b64'], $c['signature'], $c['timestamp'] + 59));
+}
+
+// ---- query ----
+$query = load($dir, 'query.json');
+foreach ($query['cases'] as $c) {
+    check("query/{$c['name']}", normalizeQuery($c['query']) === $c['normalized'], j(normalizeQuery($c['query'])));
+}
+foreach ($query['equal'] as $i => $c) {
+    check("query/equal-{$i}", (normalizeQuery($c['a']) === normalizeQuery($c['b'])) === $c['equal']);
+}
+
+// ---- negative and edge cases ----
+foreach (load($dir, 'negative.json')['cases'] as $c) {
+    $label = "negative/{$c['name']}";
+    $expect = $c['expect'];
+    switch ($c['kind']) {
+        case 'open_request':
+        case 'open_response':
+            $result = null;
+            $error = errorOf(function () use ($c, &$result) {
+                $result = $c['kind'] === 'open_request' ? openRequest($c) : openResponse($c);
+            });
+            if (isset($expect['error'])) {
+                check($label, $error === $expect['error'], (string) $error);
+            } else {
+                check($label, $error === null && (!isset($expect['minute']) || $result['minute'] === $expect['minute']), (string) $error);
+            }
+            break;
+        case 'verify_handshake':
+            $r = verifyHandshake($c['handshake'], $c['pinned_keys'], $c['audience'], $c['now']);
+            check($label, $r === $expect, j($r));
+            break;
+        case 'binding':
+            $error = errorOf(fn () => bindingKey(hex2bin($c['server_ephemeral_secret_hex']), (string) unb64($c['client_public_b64']), true));
+            check($label, $error === $expect['error'], (string) $error);
+            break;
+        case 'details_decision':
+            $r = decideDetails($c['response'], $c['pinned_keys'], $c['audience'], $c['now']);
+            check($label, $r === $expect, j($r));
+            break;
+        case 'open_blocks':
+            $out = null;
+            $error = errorOf(function () use ($c, &$out) {
+                $out = openBlocks(hex2bin($c['wire_hex']), hex2bin($c['file_key_hex']), unb64($c['prefix_b64']), $c['first_block'], $c['block_size'], $c['expected_size'], $c['final']);
+            });
+            check($label, isset($expect['error']) ? $error === $expect['error'] : ($error === null && hash('sha256', $out) === $expect['plaintext_sha256']), (string) $error);
+            break;
+        default:
+            check($label, false, 'unknown kind');
+    }
+}
+
+if ($failures !== []) {
+    fwrite(STDERR, "FAILED " . count($failures) . " check(s):\n  " . implode("\n  ", $failures) . "\n");
+    exit(1);
+}
+echo "OK {$passed} checks passed\n";
