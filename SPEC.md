@@ -1,6 +1,6 @@
 # Sealcomms protocol specification — `sealcomms-v1`
 
-Status: draft 1.3.0 (2026-11-29)
+Status: draft 1.4.0 (2026-11-29)
 
 Sealcomms is an application-layer, end-to-end encrypted transport between a **browser client**, an optional **BFF** (backend-for-frontend) and an **API server**. Request and response contents are sealed in the browser and opened only by the API (and vice versa); proxies, the BFF, logs and browser developer tools see ciphertext.
 
@@ -43,7 +43,7 @@ The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as descr
 
 Reserved: the extension name `media-url` (signed single-use media URLs, planned for v1.1, section 15), the path prefix `/sealcomms/media/`, the header prefix `x-sealcomms-media-` and the error codes `signed_url_*`. v1 implementations MUST NOT use these names for anything else.
 
-While the specification is a draft, incompatible changes keep the tag `sealcomms-v1` (draft 1.3.0 changed the minute-key and statement constructions; vectors are regenerated each time). Once a release is final, an incompatible revision will use a new tag (`sealcomms-v2`). Additive, backward-compatible fields MAY be introduced within v1; receivers MUST ignore unknown JSON fields except where this document says otherwise. The clear mechanism error body (5.6) is closed: it never gains fields within v1.
+While the specification is a draft, incompatible changes keep the tag `sealcomms-v1` (drafts 1.3.0 and 1.4.0 changed constructions and checks; vectors are regenerated each time). Once a release is final, an incompatible revision will use a new tag (`sealcomms-v2`). Additive, backward-compatible fields MAY be introduced within v1; receivers MUST ignore unknown JSON fields except where this document says otherwise. The clear mechanism error body (5.6) is closed: it never gains fields within v1.
 
 ---
 
@@ -131,6 +131,7 @@ Environment variable names are the reference names for adapters; frameworks MAY 
 | `SEALCOMMS_HANDSHAKE_TTL` | `120` | Seconds, integer 30..300. |
 | `SEALCOMMS_HANDSHAKE_PER_MINUTE` | `5` | Handshakes per client rate key (13.3) per minute, integer ≥ 1. |
 | `SEALCOMMS_HANDSHAKE_MAX_OUTSTANDING` | `10000` | Global cap on handshakes issued and not yet consumed or expired, integer ≥ 100. Beyond it `429 rate_limited` (5.2). |
+| `SEALCOMMS_HANDSHAKE_PREFIX_SHARES` | `v4/32=2,v4/24=10,v6/64=2,v6/56=10,v6/48=25` | Percent of the global cap one address prefix may hold (5.2). Each share is an integer 1..100; the five prefixes are fixed. |
 | `SEALCOMMS_REPLAY_TTL` | `240` | Seconds a nonce is remembered, integer ≥ 240 (the 3-minute acceptance window plus a margin for clock steps). |
 | `SEALCOMMS_SEGMENT_MIB` | `4` | Download segment size in MiB, integer 1..16. |
 | `SEALCOMMS_PARALLEL_SEGMENTS` | `2` | Advisory parallel segment fetches for clients, integer 1..8. |
@@ -226,9 +227,15 @@ Every route list (`handshake_routes`, `excluded_routes`, `bff_routes`, `publishe
 - A pattern starting with `/` is a **path pattern** and matches only request paths (normalized as in 6.8). Any other pattern is a **name pattern** and matches only route names. A path never matches a name pattern and vice versa.
 - Patterns and subjects are split into segments: paths on `/` (the leading `/` is dropped; `/` alone has no segments), names on `.`.
 - Segment `*` matches exactly one non-empty segment. Segment `**` matches zero or more segments. Segment `{name}` (lowercase letters, digits, `_`; not starting with a digit) matches one non-empty segment and captures it; it is meaningful only in `bff_routes`. Every other segment matches itself byte for byte (case-sensitive).
-- A segment that contains `*`, `{` or `}` without being exactly one of the forms above is invalid, as is the empty pattern and a placeholder name used twice in one pattern.
+- A segment that contains `*`, `{` or `}` without being exactly one of the forms above is invalid, as is the empty pattern, a placeholder name used twice in one pattern, **more than one `**` in a pattern**, any control character (U+0000–U+001F, U+007F) and a pattern over the limits below. An invalid pattern makes the server `misconfigured` (clients: a configuration error at start).
 
-Vectors: `vectors/route-patterns.json`.
+**Limits.** A path subject is at most 2048 bytes and 64 segments; a route-name subject at most 256 bytes and 64 segments; patterns obey the same limits. Limits are checked **before** any matching. A request whose normalized path (or `x-sealcomms-route` path) exceeds them is refused with `414 route_too_long` before exclusion, handshake-route or allowlist matching — it is never treated as excluded.
+
+**Matching is linear.** With at most one `**`, a pattern is a head (segments before `**`) and a tail (after it): the subject matches when it has at least `|head| + |tail|` segments (exactly `|head|` when there is no `**`), its first `|head|` segments match the head and its last `|tail|` segments match the tail, segment by segment. No backtracking is needed or allowed.
+
+**Captures.** A `{name}` capture never matches a segment that is `.` or `..`, contains `%2F`, `%5C` or `%2E` (case-insensitive), a backslash, or a control character; such a segment makes the mapping not match (`route_not_allowed`).
+
+Vectors: `vectors/route-patterns.json` (`cases`, `invalid`, `limits`, `pathological`, `captures`).
 
 ---
 
@@ -293,6 +300,7 @@ Server steps:
 1. If not `enabled`: `404 not_enabled`.
 2. If not configured: `503 misconfigured` (state incident).
 3. Rate limit per client rate key (13.3; `SEALCOMMS_HANDSHAKE_PER_MINUTE` per 60 s window), and the global cap `SEALCOMMS_HANDSHAKE_MAX_OUTSTANDING` on handshakes issued in the last `SEALCOMMS_HANDSHAKE_TTL` seconds and not consumed: `429 rate_limited`, incident `handshake_rate_limited`.
+   - **Fair share of the cap.** Outstanding handshakes are also counted per prefix bucket of the client address (rate-key rules of 13.3): IPv4 `/32` and `/24`; IPv6 `/64`, `/56` and `/48`. Bucket key: `v4/<bits>:<masked address>` or `v6/<bits>:<masked address in RFC 5952 form>`. The limit of a bucket is `max(1, floor(cap × share / 100))` with the shares of `SEALCOMMS_HANDSHAKE_PREFIX_SHARES` (defaults 2 %, 10 %, 2 %, 10 %, 25 %: 200, 1000, 200, 1000, 2500 for the default cap). A handshake is issued only if the global count and every bucket of the client are below their limits; counts decrease when a handshake is consumed or expires. Vectors: `vectors/handshake-buckets.json`.
 4. Generate an X25519 key pair and a 32-byte random id. Store the secret key in the nonce store under `sealcomms:handshake:{hex(SHA-256(UTF8(id)))}` for `SEALCOMMS_HANDSHAKE_TTL` seconds, encrypted at rest (7.7). Wipe local copies.
 5. `expires_at = TIME(now + ttl)`. Sign (6.4) with the current signing key and the request audience (13.3).
 6. Store failure: `503 replay_store_unavailable` (state incident).
@@ -541,6 +549,7 @@ The API accepts the signature for `MINUTE(now)`, `MINUTE(now - 60)` and `MINUTE(
 - An object with a duplicate key **anywhere** in the envelope, including inside `data`, is invalid.
 - A `\uD800`–`\uDFFF` escape that is not part of a high/low surrogate pair is invalid.
 - Transport integers (`status`, `segment`, `size`, `segments`, `segment_size`, `first_block`, `block_size`, `params` values) MUST be written as JSON integers: an optional `-`, digits, no fraction, no exponent (`200.0`, `2e2` and `"200"` are invalid), within ±(2^53−1). JavaScript receivers therefore check these fields on the raw text, not after `JSON.parse`.
+- Containers (objects and arrays) nest at most **500** levels deep, the top-level envelope counting as 1; deeper is invalid. (PHP `json_decode` needs a depth argument above this, e.g. 512, plus this explicit check.)
 - Invalid JSON is `invalid_payload` on the server and `response_invalid` on the client.
 
 ---
@@ -556,6 +565,7 @@ resolve key:
   handshake route -> consume handshake (7.7)    -> binding, scope "h:" || hex(SHA-256(UTF8(id)))[0..32]
   otherwise       -> resolve session (7.7)      -> binding, scope "s:" || session id
                      no session or no binding   -> 401 missing_key
+path or route header over the limits (4.6)     -> 414 route_too_long (before exclusion matching)
 HEAD request                                    -> 405 unsupported_method
 select carrier (7.2.1)
 open payload (7.2.2)
@@ -627,6 +637,16 @@ Then `UPPER(env.method) = UPPER(method)`, `normalize(env.path) = normalize(path)
 4. Stable-sort the `(name, value)` pairs by name bytes only. Values of the same name keep their original order; duplicates are kept. (`a=1&a=2` and `a=2&a=1` do not match, so frameworks with "last value wins" semantics cannot be given a different value than the client sealed.)
 
 Two queries match when their normalized lists are equal. The query is compared on the raw string received, before any framework normalization. Vectors: `vectors/query.json`.
+
+**Query names.** Frameworks rewrite some parameter names before the application sees them (for example `.` and space become `_`, unbalanced brackets are cut), so two different sealed names could reach the application as one. Every decoded query name (step 3) MUST therefore match:
+
+```
+name  = base *( "[" key "]" )
+base  = 1*( any byte except control characters, SP, ".", "[", "]" )
+key   = *( any byte except control characters, SP, ".", "[", "]" )      ; empty for "a[]"
+```
+
+A query with any other name is refused with `400 invalid_query` (server, after opening and before the route comparison); clients MUST refuse to seal such a query. Vectors: `query.json` `names`.
 
 #### 7.3.1 BFF route allowlist
 
@@ -708,6 +728,8 @@ Session binding rules:
 ### 7.8 Exclusions
 
 Excluded routes are passed through untouched in both directions. The details, handshake and client-incidents endpoints are always excluded. Every other exclusion is a deliberate, documented decision of the host (e.g. third-party callbacks that cannot hold a binding key). Exclusions that browsers may use are listed in `published_exclusions` (browser-facing path patterns) and signed in the details statement; the client refuses to send plain to anything else (8.5).
+
+When browsers call the API paths directly (no BFF clients configured), the server MUST check at start that every published pattern is **covered** by `excluded_routes`: it is identical to an excluded path pattern, or it has no `*`, `**` or `{name}` segment and matches an excluded path pattern. Name patterns never cover. An uncovered published pattern makes the server `misconfigured`. With BFF clients the path spaces differ and the check is replaced by a warning listing the published patterns. Vectors: `negative.json` kind `exclusions_cover`.
 
 ---
 
@@ -795,7 +817,7 @@ On `PLAIN`, before a handshake route: with pinned keys, the login is allowed onl
 
 1. A route is sent untouched only if it matches the client's `excludedRoutes` **and** the verified `excluded_routes` of the details answer (always true for the details, handshake and client-incidents endpoints). A route in the local list but not in the published one is refused locally (message `generic`, a console error) and never sent in plain. Vectors: `negative.json` kind `plain_allowed`.
 2. Non-handshake route without a stored binding → message `session_ended`, end session, do not send.
-3. Build the final URL (including query parameters supplied separately), take `path` and `query` from it (6.8), seal, pick the carrier (5.5).
+3. Build the final URL (including query parameters supplied separately), take `path` and `query` from it (6.8), seal, pick the carrier (5.5). A body given with a non-JSON content type (for example a `text/plain` string, a `Blob`, an `ArrayBuffer`) is always sent as a raw sealed body (9.3) with that `type`; it is never turned into JSON `data`. Only bodies declared as JSON (or plain objects with no content type) go into `data`.
 4. Response:
    - HTTP `200` with exactly `{"response": R}` → open (7.5); the application sees the envelope status, the sealed `headers` only (never wire headers) and `data` (for 204/205/304 an empty body). A client-side failure reports `response_invalid` / `rid_mismatch` / `response_window` through 5.4 (best effort, never recursively) and shows `generic`.
    - A clear mechanism error (5.6) → handle per 8.7/8.8.
@@ -874,6 +896,7 @@ Mobile apps, CLIs and server-to-server clients follow the same rules as the brow
 
 - **Pinned keys come from the application's configuration, embedded at build time** (for example a constant compiled into the app or a configuration file shipped with the binary). They are never fetched from the server at run time, and never taken from `signing_keys`. Rotating keys requires shipping a build that pins the next key before it is promoted (13.6).
 - `audience` is the configured public `host[:port]` of the endpoint the client calls (the same value a browser would see as `location.host`), not a value derived from responses.
+- **Server-side clients (SSR, Node, server-to-server)** never send a request in plain unless its route matches a **build-time copy** of the published exclusions (and, when they also fetch details, the verified `excluded_routes`). Without such a copy they send nothing in plain; a refused route is a local error, never a plain request.
 - A non-browser client calls the API directly, without route headers; it therefore cannot be used against a server with `SEALCOMMS_REQUIRE_ROUTE_SIGNATURE = true` unless it goes through a BFF.
 - The binding key is stored with the same protection as the session token (for example the platform keychain); dev mode MUST be unavailable in release builds.
 
@@ -961,7 +984,11 @@ Descriptor (`file` field, this order):
  "segment_size": 4194304, "first_block": F, "block_size": 65536, "prefix": "<base64>", "etag": "<opaque>"}
 ```
 
-- `etag` is an opaque string of 1..128 printable ASCII characters (0x21–0x7E). It MUST be identical for all segments of the same content and MUST change when the content changes. Any stable tag qualifies: the storage object's entity tag, a hash of path + modification time + size, a cached digest, or a version id. Hashing the whole content is not required.
+- `etag` is an opaque string of 1..128 printable ASCII characters (0x21–0x7E). It MUST be identical for all segments of the same content and MUST change on **any** content change. Acceptable sources, in order of preference:
+  1. an object-store version id or a strong entity tag of the stored object;
+  2. a digest of the content (computed once and cached, not per segment);
+  3. for local files: a digest of `device, inode, size, ctime` with nanosecond `ctime` resolution (`ctime` cannot be set by applications and changes on every write); if the filesystem lacks sub-second `ctime`, use 1 or 2.
+  Modification time alone, or path + mtime + size, is not sufficient (mtime can be set back and has coarse resolution).
 - `name` MAY be `null` when unknown.
 
 The client:
@@ -998,7 +1025,7 @@ Normative for interoperability between `sealcomms-js` components only; the API i
 2. For every request carrying a sealed payload, obtain the nonce without opening anything: first 24 bytes of the decoded `x-sealcomms-proof`, or of the JSON body's `request`, or (multipart) the `x-sealcomms-nonce` header, which MUST decode to 24 bytes. If a sealed carrier is present but does not decode (bad base64, fewer than 40 bytes, a nonce header that is not 24 bytes, a multipart request without `x-sealcomms-nonce`), the BFF answers a clear `400 invalid_payload` (5.6) itself and does not call the API.
 3. Compute the route signature (6.10) at the single place that knows the final API method and URL, and set `x-sealcomms-client`, `x-sealcomms-route`, `x-sealcomms-route-signature`, overwriting any incoming values.
 4. Forward the browser's query string to the API unchanged.
-5. Forward the public host the browser used (`x-forwarded-host`, including a non-default port), the scheme (`x-forwarded-proto`) and the client IP chain. The BFF reads incoming `x-forwarded-*` only when its own peer is one of **its** trusted proxies (`trustForwardedHeaders` plus a proxy list); otherwise it ignores them and uses its own view (`host`, socket scheme). For `x-forwarded-for` it sends the trusted incoming chain (or nothing) **with its peer address appended**; it never copies an untrusted incoming chain verbatim. The API trusts these headers only from configured proxies (13.3), so the BFF must be listed there.
+5. Forward the public host the browser used (`x-forwarded-host`, including a non-default port), the scheme (`x-forwarded-proto`) and the client IP chain. The BFF reads incoming `x-forwarded-*` only when its own peer is one of **its** trusted proxies (`trustForwardedHeaders` plus a proxy list); otherwise it ignores them and uses its own view (`host`, socket scheme). For `x-forwarded-for` it sends the trusted incoming chain with its peer address appended; when its peer is not trusted it sends **its own socket peer address alone** (it never deletes the header silently and never copies an untrusted chain verbatim). A BFF behind a reverse proxy MUST trust that proxy (`trustForwardedHeaders: true` plus the proxy's address), otherwise every user arrives with the proxy's address and shares one rate key. The API trusts these headers only from configured proxies (13.3), so the BFF must be listed there.
 6. The details and handshake endpoints are proxied with `cache-control: no-store` and the forwarded host, so the API signs the right audience.
 7. Without a nonce (excluded or plain routes) no route headers are added.
 
@@ -1020,6 +1047,8 @@ Normative for interoperability between `sealcomms-js` components only; the API i
 | `route_not_allowed` | 403 | Valid signature, but the browser/API route pair is not in the client's allowlist (7.3.1) | `route_not_allowed` |
 | `client_mismatch` | 403 | The request's BFF client differs from the one bound to the session (7.3) | `bff_client_mismatch` |
 | `unsupported_method` | 405 | HEAD on a protected route | — |
+| `route_too_long` | 414 | Path or route header over 2048 bytes or 64 segments (4.6) | `route_mismatch` |
+| `invalid_query` | 400 | A query name outside the grammar of 7.3 | `route_mismatch` |
 | `replayed` | 409 | Nonce already used in this scope | `replayed` |
 | `replay_store_unavailable` | 503 | Nonce store error (fail closed) | `replay_store_unavailable` (state) |
 | `misconfigured` | 503 | Enabled but not configured (4.5) | `misconfigured` (state) |
@@ -1094,7 +1123,7 @@ The context MUST NOT contain keys, tokens, nonces, payloads, decrypted bodies, f
 | `details_signature` | high | no | Pre-login report, unverified |
 | `downgrade_attempt` | high | no | Pre-login report, unverified |
 | `decrypt_failed` | medium | no | `invalid_payload` |
-| `route_mismatch` | medium | no | `route_mismatch` |
+| `route_mismatch` | medium | no | `route_mismatch`, `route_too_long`, `invalid_query` |
 | `file_invalid` | medium | no | `file_invalid`, `file_manifest` |
 | `plain_request` | medium | no | `plain_body`, `missing_proof`, `handshake_required` |
 | `window_expired` | low | no | `window_expired` |
@@ -1140,7 +1169,7 @@ When `x-forwarded-host` or `x-forwarded-proto` holds a comma-separated list, the
 3. IPv4-mapped IPv6 addresses are treated as IPv4.
 4. Rate key: the IPv4 address, or for IPv6 the /64 prefix written in RFC 5952 form followed by `/64` (e.g. `2001:db8:1:2::/64`). Every rate limit of this specification (handshakes, reports) uses the rate key.
 
-The front proxy and every BFF in the path MUST be listed in `SEALCOMMS_TRUSTED_PROXIES`, or all clients share the proxy's rate key.
+The front proxy and every BFF in the path MUST be listed in `SEALCOMMS_TRUSTED_PROXIES`, or all clients share the proxy's rate key. The same holds one hop earlier: a BFF behind a reverse proxy MUST trust that proxy (section 10). Recommended: list exact addresses or the smallest CIDR of the proxy tier, never `0.0.0.0/0`.
 
 ### 13.4 Nonce store
 
@@ -1255,6 +1284,16 @@ Where the reference behaviour had an ambiguity or a wart, v1 chooses the followi
 55. **The raw body carries its media type; the mechanism never parses it** — prevents a `text/plain` body being read as JSON input.
 56. **Strict JSON: no duplicate keys, no lone surrogates, integer-only transport numbers** — parsers that differ on these could disagree on what was sealed.
 57. **Upload/download parameters and exclusions are signed in the statement; HEAD is refused on protected routes** — unsigned parameters could be altered to break transfers, and HEAD answers cannot be verified.
+58. **At most one `**` per pattern, linear head/tail matching, 2048-byte / 64-segment limits checked first, over-limit requests refused with `414 route_too_long`** — removes backtracking blow-up (ReDoS) and keeps an oversized path from slipping through as excluded.
+59. **The handshake cap is shared fairly by prefix buckets (IPv4 /32, /24; IPv6 /64, /56, /48)** — one host or allocation can hold at most a fixed share of the global cap.
+60. **Captures refuse `.`, `..`, encoded `/`, `\` or `.`, backslashes and control characters** — a capture must not change the path structure after decoding on the API side.
+61. **Query names are restricted to a portable grammar (`400 invalid_query`)** — comparing after each framework's name rewriting is not portable, so names that frameworks rewrite are refused.
+62. **Non-JSON bodies are always raw sealed bodies** — a `text/plain` string sent as JSON `data` would change its meaning on the server.
+63. **A BFF without a trusted peer forwards its own peer address** — deleting `x-forwarded-for` silently made the API key every user on the BFF.
+64. **File etags must change on any write (version id, digest, or inode + size + nanosecond ctime)** — mtime-based tags can stay equal across writes and mix segments of two versions.
+65. **Patterns exclude control characters; published exclusions are checked against server exclusions when the path spaces match** — newlines would make the exclusion digest ambiguous, and a published exclusion the server does not honour would make clients send plain to a protected route (which the server refuses).
+66. **Server-side clients send plain only for routes in a build-time copy of the published exclusions** — they cannot rely on a run-time answer they may not verify.
+67. **JSON nesting is limited to 500 levels** — one portable limit below the default of common parsers.
 
 ## 16. Open questions
 
@@ -1277,9 +1316,10 @@ All vectors are deterministic (fixed keys, nonces, prefixes and timestamps) and 
 | `response-envelope.json` | Success, error, empty and download-descriptor responses (6.9) |
 | `file-blocks.json` | File keys and block streams: upload, empty file, two download segments, compact block size (9) |
 | `bff-route.json` | Route strings and HMAC signatures for two clients (6.10) |
-| `query.json` | Query normalization and equality (7.3), path normalization (6.8) |
-| `route-patterns.json` | Path and name pattern matching, invalid patterns (4.6) |
+| `query.json` | Query normalization and equality, query-name grammar (7.3), path normalization (6.8) |
+| `route-patterns.json` | Path and name pattern matching, invalid patterns, limits, pathological inputs, capture rules (4.6) |
 | `client-ip.json` | Client IP derivation and rate keys (13.3) |
+| `handshake-buckets.json` | Prefix bucket keys and limits for the handshake cap (5.2) |
 | `negative.json` | Procedure checks with expected outcomes: tampering, windows and skew-probe settings, route and BFF failures (including the mandatory route signature), response binding, handshake and details decisions (including a promoted signing key), state changes against the session snapshot, segment bounds, manifest and carrier consistency, dev flag, unsigned `secure` server, HTTP 200 wire status, BFF allowlist and session client binding, plain-sending decision, direction separation, strict JSON, low-order points, block stream attacks |
 
 Conventions: `*_hex` lowercase hex, `*_b64` standard base64, `timestamp`/`now` Unix seconds. Large block streams are given by SHA-256 plus the first block's head; the plaintext of a file case is `byte[i] = (i*31 + 7 + seed) & 0xff`. The compact case uses `block_size = 64` to exercise the primitive only; v1 traffic always uses 65536.

@@ -42,6 +42,8 @@ Exports (the client is also exported at the package root; `/sw` is an alias of `
 
 - Module options: `pinnedSigningKeys` is inlined into the client bundle at build time and is **not** a `NUXT_PUBLIC_*` run-time key unless `allowRuntimePins: true` (SPEC 2.4). Other options map to runtime config: public (`apiBase`, endpoint paths, route lists) and private (`bffClientId`, `bffSecret`, `trustForwardedHeaders`, `trustedProxies`).
 - `dev` mode bound to the Nuxt development build only.
+- Depends on `sealcomms-js` pinned to an immutable reference (`github:Sealcomms/sealcomms-js#<tag-or-commit-sha>`, first tag `v1.0.0-beta.1`, or the published npm version once released); never a branch.
+- Server-side (SSR) calls follow SPEC 8.10: plain only for routes in a build-time copy of the published exclusions.
 - Composable wrapping the client for `$fetch` / `useFetch`, plugin registering the download service worker under the configured scope, server middleware/utilities that sign BFF calls and proxy the details and handshake endpoints with `no-store` and the forwarded host.
 - Message keys of 8.8 resolved through the application's i18n; a default English message set is shipped.
 
