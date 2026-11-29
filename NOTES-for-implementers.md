@@ -6,6 +6,8 @@ All packages are written from this specification and the vectors only. Every pac
 
 ## 1. Packages
 
+Dependencies between the packages (laravel → php, nuxt → js, and test suites → spec) are pinned by commit SHA until each package is published to its registry with provenance (npm provenance, signed Composer releases); tags alone are not immutable.
+
 ### `santosalan/sealcomms-php` — framework-agnostic core (PHP ≥ 8.2, ext-sodium)
 
 - Constructions of section 6: key ids, signed messages, binding, minute keys, envelopes, BFF route signature, file blocks.
@@ -42,7 +44,7 @@ Exports (the client is also exported at the package root; `/sw` is an alias of `
 
 - Module options: `pinnedSigningKeys` is inlined into the client bundle at build time and is **not** a `NUXT_PUBLIC_*` run-time key unless `allowRuntimePins: true` (SPEC 2.4). Other options map to runtime config: public (`apiBase`, endpoint paths, route lists) and private (`bffClientId`, `bffSecret`, `trustForwardedHeaders`, `trustedProxies`).
 - `dev` mode bound to the Nuxt development build only.
-- Depends on `sealcomms-js` pinned to an immutable reference (`github:Sealcomms/sealcomms-js#<tag-or-commit-sha>`, first tag `v1.0.0-beta.1`, or the published npm version once released); never a branch.
+- Depends on `sealcomms-js` pinned by **commit SHA** (`github:Sealcomms/sealcomms-js#<40-hex sha>`; tags can be moved) until the package is published to the registry with provenance; never a branch or tag.
 - Server-side (SSR) calls follow SPEC 8.10: plain only for routes in a build-time copy of the published exclusions.
 - Composable wrapping the client for `$fetch` / `useFetch`, plugin registering the download service worker under the configured scope, server middleware/utilities that sign BFF calls and proxy the details and handshake endpoints with `no-store` and the forwarded host.
 - Message keys of 8.8 resolved through the application's i18n; a default English message set is shipped.
