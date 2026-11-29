@@ -230,7 +230,7 @@ add('handshake.json', {
 });
 
 // ---- details ----
-const params = { block_size: 65536, segment_size: 4194304, parallel_segments: 2, window_minutes: 1, nonce_bytes: 24, replay_ttl: 180 };
+const params = { block_size: 65536, segment_size: 4194304, parallel_segments: 2, window_minutes: 1, nonce_bytes: 24, replay_ttl: 240 };
 const EXCLUDED = ['/api/v1/public/**', '/api/v1/webhooks/*'];
 const statementFor = (state, signedAt, audience, signer = signingCurrent, over = {}) => {
   const kid = state === 'secure' ? keyId(transportPublic) : '';

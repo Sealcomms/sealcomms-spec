@@ -1306,7 +1306,7 @@
             "parallel_segments": 2,
             "window_minutes": 1,
             "nonce_bytes": 24,
-            "replay_ttl": 180
+            "replay_ttl": 240
           },
           "excluded_routes": [
             "/api/v1/public/**",
@@ -1318,10 +1318,10 @@
             "public_key": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
             "signed_at": "2026-11-29T12:34:56Z",
             "audience": "app.example.test",
-            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=180",
+            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=240",
             "exclusions": "fe1570642950ed208005433bda12dabc",
             "signing_key_id": "318550cabb36a258",
-            "signature": "PImzcARuXueFg2rVt3mTuYX5AoKYv+rZ15bAHnmbI4DVhOUVo6SaMHc+tiv9MCxfVsRa6PwMm3FirhKWMW1cBA=="
+            "signature": "u6/SJaodvPDuet5HI9DzIcOnv4NwC3xyXzfXTZZQpqEkfnxYvtHV2J/BemUV1e9/AH2bt0E6F9g4Tvb0h70eDQ=="
           }
         }
       },
@@ -1360,7 +1360,7 @@
             "parallel_segments": 2,
             "window_minutes": 1,
             "nonce_bytes": 24,
-            "replay_ttl": 180
+            "replay_ttl": 240
           },
           "excluded_routes": [
             "/api/v1/public/**",
@@ -1372,10 +1372,10 @@
             "public_key": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
             "signed_at": "2026-11-28T13:34:56Z",
             "audience": "app.example.test",
-            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=180",
+            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=240",
             "exclusions": "fe1570642950ed208005433bda12dabc",
             "signing_key_id": "318550cabb36a258",
-            "signature": "8+EtjKHQo0D5aN9KDetrJeiTx946vr2EfrHb+XbmXG+nQg+yybJyF0k0byqi/eKcedDWEdps+8zNco4kVYCyBQ=="
+            "signature": "TcR6qKIgebKz8rEo5qh8xZbsweRf7Kj9Jz+j/k3Cz7kRrzWLqf1aJSZLWegJ1etXm/vHq1peSYr5c5b3gM7LAA=="
           }
         }
       },
@@ -1414,7 +1414,7 @@
             "parallel_segments": 2,
             "window_minutes": 1,
             "nonce_bytes": 24,
-            "replay_ttl": 180
+            "replay_ttl": 240
           },
           "excluded_routes": [
             "/api/v1/public/**",
@@ -1426,10 +1426,10 @@
             "public_key": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
             "signed_at": "2026-11-28T11:34:56Z",
             "audience": "app.example.test",
-            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=180",
+            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=240",
             "exclusions": "fe1570642950ed208005433bda12dabc",
             "signing_key_id": "318550cabb36a258",
-            "signature": "joeoc1JHSh1PeX+wHnI9MGjj4gf0qLFJnQ3F2qll/O25BZt4KcgFCnVIJajleJrySaPFFWyrkpGnCmcVyzcODQ=="
+            "signature": "rzr89PA+qHNX/LijT7eRc+t19Lriqxk2rGB4zlGryknchQ/VMyK60hpcaOLp91B10C6lJYzKJVGKFmTleyjqCw=="
           }
         }
       },
@@ -1593,7 +1593,7 @@
             "parallel_segments": 2,
             "window_minutes": 1,
             "nonce_bytes": 24,
-            "replay_ttl": 180
+            "replay_ttl": 240
           },
           "excluded_routes": [
             "/api/v1/public/**",
@@ -1635,7 +1635,7 @@
             "parallel_segments": 2,
             "window_minutes": 1,
             "nonce_bytes": 24,
-            "replay_ttl": 180
+            "replay_ttl": 240
           },
           "excluded_routes": [
             "/api/v1/public/**",
@@ -1647,10 +1647,10 @@
             "public_key": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
             "signed_at": "2026-11-29T12:34:56Z",
             "audience": "evil.example.test",
-            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=180",
+            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=240",
             "exclusions": "fe1570642950ed208005433bda12dabc",
             "signing_key_id": "318550cabb36a258",
-            "signature": "Myi+FCg0g3WFUTaL8QGv4WBOsMqhKhy/TVSp+dmpXD7jniz1q9R8MS0q+hCCGjJqWTzAM922NWJDqhWYVd9ECg=="
+            "signature": "dlIzlwEyrMPp1jMSfUr9dodu+5jKltNgfEg+RmobNONmHuNLD/4tSuK2vcEYAK0BoGcZ1lINsybi2GzbNaAECA=="
           }
         }
       },
@@ -1722,7 +1722,7 @@
             "parallel_segments": 2,
             "window_minutes": 1,
             "nonce_bytes": 24,
-            "replay_ttl": 180
+            "replay_ttl": 240
           },
           "excluded_routes": [
             "/api/v1/public/**",
@@ -1799,7 +1799,7 @@
             "parallel_segments": 2,
             "window_minutes": 1,
             "nonce_bytes": 24,
-            "replay_ttl": 180
+            "replay_ttl": 240
           },
           "excluded_routes": [
             "/api/v1/public/**",
@@ -1811,10 +1811,10 @@
             "public_key": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
             "signed_at": "2026-11-29T12:34:56Z",
             "audience": "app.example.test",
-            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=180",
+            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=240",
             "exclusions": "fe1570642950ed208005433bda12dabc",
             "signing_key_id": "4c67a033b42414eb",
-            "signature": "PImzcARuXueFg2rVt3mTuYX5AoKYv+rZ15bAHnmbI4DVhOUVo6SaMHc+tiv9MCxfVsRa6PwMm3FirhKWMW1cBA=="
+            "signature": "u6/SJaodvPDuet5HI9DzIcOnv4NwC3xyXzfXTZZQpqEkfnxYvtHV2J/BemUV1e9/AH2bt0E6F9g4Tvb0h70eDQ=="
           }
         }
       },
@@ -1852,7 +1852,7 @@
             "parallel_segments": 2,
             "window_minutes": 1,
             "nonce_bytes": 24,
-            "replay_ttl": 180
+            "replay_ttl": 240
           },
           "excluded_routes": [
             "/api/v1/public/**",
@@ -1864,10 +1864,10 @@
             "public_key": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
             "signed_at": "2026-11-29T12:34:56Z",
             "audience": "app.example.test",
-            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=180",
+            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=240",
             "exclusions": "fe1570642950ed208005433bda12dabc",
             "signing_key_id": "318550cabb36a258",
-            "signature": "PImzcARuXueFg2rVt3mTuYX5AoKYv+rZ15bAHnmbI4DVhOUVo6SaMHc+tiv9MCxfVsRa6PwMm3FirhKWMW1cBA=="
+            "signature": "u6/SJaodvPDuet5HI9DzIcOnv4NwC3xyXzfXTZZQpqEkfnxYvtHV2J/BemUV1e9/AH2bt0E6F9g4Tvb0h70eDQ=="
           }
         }
       },
@@ -1994,7 +1994,7 @@
             "parallel_segments": 2,
             "window_minutes": 1,
             "nonce_bytes": 24,
-            "replay_ttl": 180
+            "replay_ttl": 240
           },
           "excluded_routes": [
             "/api/v1/public/**",
@@ -2032,7 +2032,7 @@
             "parallel_segments": 2,
             "window_minutes": 1,
             "nonce_bytes": 24,
-            "replay_ttl": 180
+            "replay_ttl": 240
           },
           "excluded_routes": [
             "/api/v1/public/**",
@@ -2074,7 +2074,7 @@
             "parallel_segments": 2,
             "window_minutes": 1,
             "nonce_bytes": 24,
-            "replay_ttl": 180
+            "replay_ttl": 240
           },
           "excluded_routes": [
             "/api/v1/public/**",
@@ -2086,10 +2086,10 @@
             "public_key": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
             "signed_at": "2026-11-29T12:34:56Z",
             "audience": "app.example.test",
-            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=180",
+            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=240",
             "exclusions": "fe1570642950ed208005433bda12dabc",
             "signing_key_id": "318550cabb36a258",
-            "signature": "PImzcARuXueFg2rVt3mTuYX5AoKYv+rZ15bAHnmbI4DVhOUVo6SaMHc+tiv9MCxfVsRa6PwMm3FirhKWMW1cBA=="
+            "signature": "u6/SJaodvPDuet5HI9DzIcOnv4NwC3xyXzfXTZZQpqEkfnxYvtHV2J/BemUV1e9/AH2bt0E6F9g4Tvb0h70eDQ=="
           }
         }
       },
@@ -2126,7 +2126,7 @@
             "parallel_segments": 2,
             "window_minutes": 1,
             "nonce_bytes": 24,
-            "replay_ttl": 180
+            "replay_ttl": 240
           },
           "excluded_routes": [
             "/api/v1/public/**",
@@ -2138,10 +2138,10 @@
             "public_key": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
             "signed_at": "2026-11-29T12:34:56Z",
             "audience": "app.example.test",
-            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=180",
+            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=240",
             "exclusions": "fe1570642950ed208005433bda12dabc",
             "signing_key_id": "4c67a033b42414eb",
-            "signature": "+iiEPENjzeClyBihJLQpKpC1g2GrZ5+Nj1Aofb0e6i7n9JxwM2kp/Q5YQJbngJCMztXFOHXVjcH/G7UUAUlUCQ=="
+            "signature": "3hND5XJ/lvvtaLhvoOUXoZKwbnRMbuByHZIWbJU//UMyUH0km++RfKSrqbzs/a00vUL0v9vcqNTQBf9V8AD9Aw=="
           }
         }
       },
@@ -2180,7 +2180,7 @@
             "parallel_segments": 2,
             "window_minutes": 1,
             "nonce_bytes": 24,
-            "replay_ttl": 180
+            "replay_ttl": 240
           },
           "excluded_routes": [
             "/api/v1/public/**",
@@ -2192,10 +2192,10 @@
             "public_key": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
             "signed_at": "2026-11-29T12:34:56Z",
             "audience": "app.example.test",
-            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=180",
+            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=240",
             "exclusions": "fe1570642950ed208005433bda12dabc",
             "signing_key_id": "318550cabb36a258",
-            "signature": "PImzcARuXueFg2rVt3mTuYX5AoKYv+rZ15bAHnmbI4DVhOUVo6SaMHc+tiv9MCxfVsRa6PwMm3FirhKWMW1cBA=="
+            "signature": "u6/SJaodvPDuet5HI9DzIcOnv4NwC3xyXzfXTZZQpqEkfnxYvtHV2J/BemUV1e9/AH2bt0E6F9g4Tvb0h70eDQ=="
           }
         }
       },
@@ -2233,7 +2233,7 @@
             "parallel_segments": 2,
             "window_minutes": 1,
             "nonce_bytes": 24,
-            "replay_ttl": 180
+            "replay_ttl": 240
           },
           "excluded_routes": [
             "/api/v1/public/**",
@@ -2246,10 +2246,10 @@
             "public_key": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
             "signed_at": "2026-11-29T12:34:56Z",
             "audience": "app.example.test",
-            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=180",
+            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=240",
             "exclusions": "fe1570642950ed208005433bda12dabc",
             "signing_key_id": "318550cabb36a258",
-            "signature": "PImzcARuXueFg2rVt3mTuYX5AoKYv+rZ15bAHnmbI4DVhOUVo6SaMHc+tiv9MCxfVsRa6PwMm3FirhKWMW1cBA=="
+            "signature": "u6/SJaodvPDuet5HI9DzIcOnv4NwC3xyXzfXTZZQpqEkfnxYvtHV2J/BemUV1e9/AH2bt0E6F9g4Tvb0h70eDQ=="
           }
         }
       },
@@ -2291,10 +2291,10 @@
             "public_key": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
             "signed_at": "2026-11-29T12:34:56Z",
             "audience": "app.example.test",
-            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=180",
+            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=240",
             "exclusions": "fe1570642950ed208005433bda12dabc",
             "signing_key_id": "318550cabb36a258",
-            "signature": "PImzcARuXueFg2rVt3mTuYX5AoKYv+rZ15bAHnmbI4DVhOUVo6SaMHc+tiv9MCxfVsRa6PwMm3FirhKWMW1cBA=="
+            "signature": "u6/SJaodvPDuet5HI9DzIcOnv4NwC3xyXzfXTZZQpqEkfnxYvtHV2J/BemUV1e9/AH2bt0E6F9g4Tvb0h70eDQ=="
           }
         }
       },
@@ -2324,10 +2324,10 @@
             "public_key": "",
             "signed_at": "2026-11-29T12:34:56Z",
             "audience": "app.example.test",
-            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=180",
+            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=240",
             "exclusions": "",
             "signing_key_id": "318550cabb36a258",
-            "signature": "v9vOFVER+ZjjPxjy1+RN7Z23ubqVpO+QTAmvHm0QvpNT7MKQLKj9TuNS1rpUwZ80jyK3Z0LvJ86j1tXYcIKsAw=="
+            "signature": "tiud5v7PIguFHmNgpaIYGLlWMZ0XfTRDI0IF/afe+gAvm5KuvihOyTkYDa0lK4nVhokNp/5XcCX3A4X/5sPQAQ=="
           }
         }
       },
@@ -2364,7 +2364,7 @@
             "parallel_segments": 2,
             "window_minutes": 1,
             "nonce_bytes": 24,
-            "replay_ttl": 180
+            "replay_ttl": 240
           },
           "excluded_routes": [
             "/api/v1/public/**",
@@ -2376,10 +2376,10 @@
             "public_key": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
             "signed_at": "2026-11-29T12:34:56Z",
             "audience": "app.example.test",
-            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=180",
+            "params": "block_size=65536;segment_size=4194304;parallel_segments=2;window_minutes=1;nonce_bytes=24;replay_ttl=240",
             "exclusions": "fe1570642950ed208005433bda12dabc",
             "signing_key_id": "4c67a033b42414eb",
-            "signature": "+iiEPENjzeClyBihJLQpKpC1g2GrZ5+Nj1Aofb0e6i7n9JxwM2kp/Q5YQJbngJCMztXFOHXVjcH/G7UUAUlUCQ=="
+            "signature": "3hND5XJ/lvvtaLhvoOUXoZKwbnRMbuByHZIWbJU//UMyUH0km++RfKSrqbzs/a00vUL0v9vcqNTQBf9V8AD9Aw=="
           }
         }
       },
