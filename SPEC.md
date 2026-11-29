@@ -1,6 +1,6 @@
 # Sealcomms protocol specification — `sealcomms-v1`
 
-Status: draft 1.4.2 (2026-11-29)
+Status: draft 1.4.3 (2026-11-29)
 
 Sealcomms is an application-layer, end-to-end encrypted transport between a **browser client**, an optional **BFF** (backend-for-frontend) and an **API server**. Request and response contents are sealed in the browser and opened only by the API (and vice versa); proxies, the BFF, logs and browser developer tools see ciphertext.
 
@@ -1042,6 +1042,7 @@ Normative for interoperability between `sealcomms-js` components only; the API i
 5. Forward the public host the browser used (`x-forwarded-host`, including a non-default port), the scheme (`x-forwarded-proto`) and the client IP chain. The BFF reads incoming `x-forwarded-*` only when its own peer is one of **its** trusted proxies (`trustForwardedHeaders` plus a proxy list); otherwise it ignores them and uses its own view (`host`, socket scheme). For `x-forwarded-for` it sends the trusted incoming chain with its peer address appended; when its peer is not trusted it sends **its own socket peer address alone** (it never deletes the header silently and never copies an untrusted chain verbatim). A BFF behind a reverse proxy MUST trust that proxy (`trustForwardedHeaders: true` plus the proxy's address), otherwise every user arrives with the proxy's address and shares one rate key. The API trusts these headers only from configured proxies (13.3), so the BFF must be listed there.
 6. The details and handshake endpoints are proxied with `cache-control: no-store` and the forwarded host, so the API signs the right audience.
 7. Without a nonce (excluded or plain routes) no route headers are added.
+8. Any in-process trust marker a BFF framework uses internally (for example a header or request flag telling its own server routes that a request was already authenticated or signed) MUST be single-use, unguessable per request, and stripped from every request sent upstream to the API and from every incoming browser request.
 
 ---
 
@@ -1143,6 +1144,7 @@ The context MUST NOT contain keys, tokens, nonces, payloads, decrypted bodies, f
 | `window_expired` | low | no | `window_expired` |
 | `missing_key` | low | no | `missing_key` |
 | `segment_out_of_range` | low | no | `segment_out_of_range` |
+| `incident_state_unavailable` | medium | no | No private location for incident state could be used; the library falls back to per-process memory (12.3). Raised once per process |
 
 State incidents are raised by every failing occurrence and cleared by the recovery signal; the host decides when a recovery is stable. The library emits `clear` only for `replay_store_unavailable`. Configuration is fixed for a process, so the library never emits `misconfigured`/`clear`: the host clears it, for example when a correctly configured process starts.
 
@@ -1152,6 +1154,13 @@ State incidents are raised by every failing occurrence and cleared by the recove
 - Open an alert at: critical 1 occurrence, high 1, medium 10, low 50. Escalate: high at 100, medium at 1000. E-mail immediately on opening a critical incident.
 - Quiet period of 60 min between repeated notifications of the same incident; close a state incident after 15 min stable; send a single "resolved" notice.
 - Count occurrences in memory and flush periodically (e.g. 60 s) so a dead shared store does not prevent recording; notification of `replay_store_unavailable` MUST NOT depend on the nonce store.
+- **Incident state location** (counters, open/clear marks kept outside the nonce store). Use the first usable candidate:
+  1. an explicitly configured directory;
+  2. `$XDG_RUNTIME_DIR/sealcomms`;
+  3. `$HOME/.cache/sealcomms`;
+  4. a directory in the system temp dir named `sealcomms-<hex(HMAC-SHA256(key = K, msg = UTF8(uid || ":" || scope)))[0..32]>`, with `K = BLAKE2b-256(key = transport_secret, msg = ASCII("sealcomms-v1/incident-state"))` and `scope` an application identifier, so the name is not guessable by other local users.
+
+  A candidate is usable only if it is (or can be created as) a directory owned by the process user with mode `0700`, and is not a symlink. If none is usable, keep incident state in per-process memory and raise `incident_state_unavailable` once per process.
 - Run an independent watchdog on the nonce store (ping every 30 s, open after two consecutive failures) and audit it (persistence enabled, eviction policy `noeviction`).
 
 ---
@@ -1315,6 +1324,8 @@ Where the reference behaviour had an ambiguity or a wart, v1 chooses the followi
 72. **Packages depend on each other by commit SHA until registry publication with provenance** — tags can be moved.
 73. **Published exclusions and server route lists are relative to the API mount path; client lists are relative to the `apiBase` path, and paths outside it never match** — the API cannot know BFF prefixes, and one base for both lists removes the mismatch between browser and SSR decisions.
 74. **SSR clients forward the user's peer address** — otherwise all users of a server-side renderer share one rate key.
+75. **`incident_state_unavailable` (medium) when incident state falls back to process memory, with a recommended private location order** — the fallback loses aggregation across processes and must be visible; predictable shared temp paths are avoided.
+76. **BFF-internal trust markers are single-use and stripped upstream** — a reusable or forwarded marker would let a browser or the API side impersonate the BFF's own server routes.
 
 ## 16. Open questions
 
