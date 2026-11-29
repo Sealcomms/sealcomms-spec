@@ -30,12 +30,12 @@ All packages are written from this specification and the vectors only. Every pac
 
 ### `@santosalan/sealcomms` — JavaScript (`sealcomms-js`; tweetnacl + @noble/hashes)
 
-Sub-path exports:
+Exports (the client is also exported at the package root; `/sw` is an alias of `/service-worker`):
 
 - `@santosalan/sealcomms/core` — constructions of section 6 and the block format of section 9, isomorphic (browser and Node).
-- `@santosalan/sealcomms/client` — browser client: details decision and caching (8.2, 8.3), clock correction, handshake and login (8.4), sealed `fetch` wrapper with carriers (5.5), response checks, retries (8.7), session storage and state checks (8.6), incident reports (8.9), uploads via a Web Worker, segmented downloads.
+- `@santosalan/sealcomms/client` — browser client: details decision and caching (8.2, 8.3), clock correction, handshake and login (8.4), sealed `fetch` wrapper with carriers (5.5), response checks, retries (8.7), session storage and state checks (8.6), incident reports (8.9), uploads (sealed in slices; a Web Worker is optional, the wire format is the same), segmented downloads. Options include `loginRoutes` and `sessionHeaders()` (4.3).
 - `@santosalan/sealcomms/bff` — Node helpers: nonce extraction, route signing, header building (forwarded host/proto/IP), proxy helpers that forward sealed bodies untouched (section 10).
-- `@santosalan/sealcomms/sw` — the download service worker script of 9.6 plus the page-side controller.
+- `@santosalan/sealcomms/service-worker` (alias `/sw`) — the download service worker script of 9.6 plus the page-side controller.
 - The core and client modules MUST also work outside browsers (Node, React Native, Electron) for non-browser clients (8.10): pinned keys and audience come from build-time configuration, and storage goes through a pluggable adapter (e.g. the platform keychain).
 
 ### `@santosalan/sealcomms-nuxt` — Nuxt module (`sealcomms-nuxt`)
@@ -91,7 +91,8 @@ Every failure throws a store exception, which the core maps to `replay_store_una
 ### 2.5 Route configuration
 
 - `excludedRoutes` / `excluded_routes`: route-name or path globs outside the mechanism; must be identical on client and server.
-- `handshakeRoutes` / `handshake_routes`: routes that consume a handshake (login, password reset, …).
+- `handshakeRoutes` / `handshake_routes`: routes that consume a handshake (login, password reset, …). Client lists use browser-facing paths (4.3).
+- `loginRoutes` (client): the handshake routes that create a session and therefore store the binding.
 - Endpoint paths of 5.1–5.4 (defaults under `/sealcomms/`, each configurable).
 - Reserved for the v1.1 `media-url` extension: path prefix `/sealcomms/media/`, header prefix `x-sealcomms-media-`, error codes `signed_url_*`. Do not use them in v1 code.
 

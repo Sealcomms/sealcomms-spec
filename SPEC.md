@@ -1,6 +1,6 @@
 # Sealcomms protocol specification — `sealcomms-v1`
 
-Status: draft 1.1.0 (2026-11-29)
+Status: draft 1.2.0 (2026-11-29)
 
 Sealcomms is an application-layer, end-to-end encrypted transport between a **browser client**, an optional **BFF** (backend-for-frontend) and an **API server**. Request and response contents are sealed in the browser and opened only by the API (and vice versa); proxies, the BFF, logs and browser developer tools see ciphertext.
 
@@ -43,7 +43,7 @@ The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as descr
 
 Reserved: the extension name `media-url` (signed single-use media URLs, planned for v1.1, section 15), the path prefix `/sealcomms/media/`, the header prefix `x-sealcomms-media-` and the error codes `signed_url_*`. v1 implementations MUST NOT use these names for anything else.
 
-A future incompatible revision will use a new tag (`sealcomms-v2`). Additive, backward-compatible fields MAY be introduced within v1; receivers MUST ignore unknown JSON fields except where this document says otherwise.
+A future incompatible revision will use a new tag (`sealcomms-v2`). Additive, backward-compatible fields MAY be introduced within v1; receivers MUST ignore unknown JSON fields except where this document says otherwise. The clear mechanism error body (5.6) is closed: it never gains fields within v1.
 
 ---
 
@@ -116,15 +116,15 @@ Environment variable names are the reference names for adapters; frameworks MAY 
 | `SEALCOMMS_BFF_CLIENTS` | empty | Comma-separated BFF client ids. Each id MUST match `^[a-z0-9][a-z0-9_-]{0,31}$`. Empty means no BFF is configured. |
 | `SEALCOMMS_BFF_SECRET_<ID>` | — | One per client id; `<ID>` is the id upper-cased with `-` replaced by `_`. At least 32 bytes. All secrets MUST be pairwise different. |
 | `SEALCOMMS_NONCE_STORE` | `redis` | Name of the store implementing the nonce-store interface (NOTES-for-implementers). |
-| `SEALCOMMS_REQUIRE_SHARED_STORE` | `true` | When true, the nonce store MUST be shared by all API instances (reference: Redis). Only honoured as `false` outside production. |
+| `SEALCOMMS_REQUIRE_SHARED_STORE` | `true` | When true, the nonce store MUST be shared by all API instances (reference: Redis). Parsed like `SEALCOMMS_ENABLED` (4.4): only an explicit false turns it off, and only outside production. |
 | `SEALCOMMS_HANDSHAKE_TTL` | `120` | Seconds, integer 30..300. |
 | `SEALCOMMS_HANDSHAKE_PER_MINUTE` | `5` | Handshakes per client IP per minute, integer ≥ 1. |
 | `SEALCOMMS_REPLAY_TTL` | `180` | Seconds a nonce is remembered, integer ≥ 180. |
 | `SEALCOMMS_SEGMENT_MIB` | `4` | Download segment size in MiB, integer 1..16. |
 | `SEALCOMMS_PARALLEL_SEGMENTS` | `2` | Advisory parallel segment fetches for clients, integer 1..8. |
-| `SEALCOMMS_PRELOGIN_REPORTS_PER_MINUTE` | `5` | Pre-login client incident reports per IP per minute. |
-| `SEALCOMMS_SESSION_REPORTS_PER_MINUTE` | `6` | Session incident reports per session per minute. |
-| `SEALCOMMS_TRUSTED_PROXIES` | empty | Comma-separated IPs/CIDRs allowed to set `x-forwarded-*`. Empty trusts nobody. |
+| `SEALCOMMS_PRELOGIN_REPORTS_PER_MINUTE` | `5` | Pre-login client incident reports per IP per minute, integer ≥ 1. |
+| `SEALCOMMS_SESSION_REPORTS_PER_MINUTE` | `6` | Session incident reports per session per minute, integer ≥ 1. |
+| `SEALCOMMS_TRUSTED_PROXIES` | empty | Comma-separated IPs/CIDRs allowed to set `x-forwarded-*`. Empty trusts nobody. Entries that are not a valid IP or CIDR are ignored with a warning (trusting fewer peers is the safe side); they do not make the server `misconfigured`. |
 | `SEALCOMMS_REQUIRE_ROUTE_SIGNATURE` | `false` | When true, every protected request MUST carry a valid BFF route signature; direct API access is refused with `403 route_signature_required` (7.3). Parsed like a boolean; absent, empty or unparseable = `false`. Requires at least one BFF client. |
 | `SEALCOMMS_SKEW_PROBE_MINUTES` | `10` | Range of the clock-skew diagnostic probe (7.2.2), integer 0..60. Values 0 and 1 disable the probe. |
 
@@ -138,7 +138,10 @@ Non-environment configuration (arrays in the adapter's config file):
 | `endpoints.incidents` | `/sealcomms/incidents` | Session incident reports. |
 | `handshake_routes` | `[]` | Routes (path patterns or route names) that consume a handshake: login and any other unauthenticated action whose input must be sealed (e.g. password reset). |
 | `excluded_routes` | `[]` | Route patterns (path globs or route names, `*` wildcard) that stay outside the mechanism. The details, handshake and client-incidents endpoints are always excluded. |
-| `password_fields` | `["password", "password_confirmation", "current_password", "new_password"]` | Field names never altered by input normalization (7.6). |
+| `password_fields` | `["password", "password_confirmation", "current_password", "new_password"]` | Field names never altered by input normalization, at any nesting depth (7.6). |
+| `handshake_server_time` | `true` | Add `server_time` to a 2xx JSON-object response of a handshake route that lacks it (7.7). |
+
+Endpoint paths MUST be absolute, MUST NOT contain `?` or `*`, and MUST be pairwise different; an invalid or unknown endpoint key makes the server `misconfigured`.
 
 Key generation (adapters SHOULD provide commands that print, never store, values):
 
@@ -162,9 +165,11 @@ A BFF without a valid secret MUST NOT forward sealed requests (it answers `503` 
 | `apiBase` | Base URL the browser calls (API or BFF). |
 | `pinnedSigningKeys` | Comma-separated standard-base64 Ed25519 public keys (32 bytes each). Entries that do not decode to 32 bytes are ignored. Every pinned key is equally trusted; normally current and next (and, during a rotation, previous) key. |
 | `bindingStorage` | `auto` (default), `wrapped` or `plain`; see 8.6.1. |
-| `dev` | Boolean, default `false`. Only in dev mode may a client with no pinned keys accept unsigned handshakes (8.4). |
+| `dev` | Boolean, default `false`. Unsigned details answers and handshakes are accepted only when there are **no** valid pinned keys **and** `dev` is true (8.2, 8.4). With pinned keys `dev` changes nothing. |
 | endpoint paths | Same defaults as 4.1, relative to `apiBase`. |
-| `handshakeRoutes`, `excludedRoutes` | Same semantics as on the server; MUST match the server configuration. |
+| `handshakeRoutes`, `excludedRoutes` | Same meaning as on the server, written for the **browser-facing** paths: globs are matched against the full browser path and against the path relative to `apiBase`. Behind a BFF they differ from the server lists (which name API routes) but MUST designate the same routes. |
+| `loginRoutes` | Subset of `handshakeRoutes` whose successful answer creates a session; default = `handshakeRoutes`. Only these store the binding (8.4 step 7); other handshake routes discard it after the exchange. |
+| `sessionHeaders()` | Hook returning the headers that authenticate the mechanism's own session requests (e.g. the bearer token for 5.4). Cookie sessions only need credentials. |
 
 ### 4.4 Effective enabled flag (server)
 
@@ -178,7 +183,8 @@ enabled := is_production() or not explicitly_false(SEALCOMMS_ENABLED)
 
 - Absent, empty, or any other value (including unparseable text) keeps encryption **ON**.
 - Explicit false is honoured only outside production.
-- In production an explicit false keeps encryption ON and raises the incident `production_disable_attempt` once per process start (section 12).
+- In production an explicit false keeps encryption ON and raises the incident `production_disable_attempt` at most once per process (in per-request runtimes such as PHP-FPM, at most once per request; the host aggregates, section 12).
+- Only booleans and strings are interpreted. Other types (e.g. an integer `0`) are not an explicit false and keep encryption ON; adapters SHOULD pass the raw environment string.
 - `is_production()` is supplied by the host adapter (e.g. the framework environment name).
 
 ### 4.5 Configured check (server)
@@ -191,6 +197,7 @@ When `enabled`, the server is **configured** only if all of the following hold; 
 4. Every listed BFF client id is valid and has a valid secret; secrets are pairwise distinct. If `SEALCOMMS_REQUIRE_ROUTE_SIGNATURE` is true, at least one BFF client is configured.
 5. The nonce store is reachable by configuration and, when shared storage is required (always in production), is a shared store.
 6. Every numeric parameter is within its range (no silent fallback).
+7. Every endpoint path is valid (4.1).
 
 In the `misconfigured` state every protected route answers `503 misconfigured`, the handshake endpoint answers `503 misconfigured`, and the incident `misconfigured` is raised as a state incident (12.2). Adapters SHOULD provide a check command that evaluates these rules and exits non-zero on failure, and SHOULD warn when `SEALCOMMS_TRUSTED_PROXIES` is empty.
 
@@ -228,7 +235,7 @@ Always `200`, `content-type: application/json`, `cache-control: no-store`, in ev
 - `state` is one of `secure` (enabled and configured), `plain` (disabled), `misconfigured` (enabled, not configured).
 - `key_id`, `public_key`, `signing_key_id`, `signing_keys` and `params` are present only in `secure`.
 - `signing_keys` lists the current key first, then the next and the previous key when configured. It is informational: clients trust only their pinned keys, never this list.
-- `statement` is present whenever a valid current signing key is configured, in all three states. Without a signing key (only possible outside production) it is absent.
+- `statement` is present whenever a valid current signing key is configured, in all three states. Without a signing key (only possible outside production) it is absent, and in `secure` the top level carries `"signing_key_id": ""` and `"signing_keys": []`.
 - `server_time` is informational and unsigned.
 
 ### 5.2 `POST /sealcomms/handshake` (plain, excluded)
@@ -268,9 +275,9 @@ Request `application/json`:
 { "code": "handshake_signature", "path": "/login" }
 ```
 
-- `code` MUST be one of `handshake_signature`, `details_signature`, `downgrade_attempt`; otherwise `422`.
-- `path` is optional, MUST match `^/?[A-Za-z0-9._/-]{1,255}$`; otherwise `422`.
-- Rate limit `SEALCOMMS_PRELOGIN_REPORTS_PER_MINUTE` per client IP; beyond it `429` and nothing is recorded.
+- `code` MUST be one of `handshake_signature`, `details_signature`, `downgrade_attempt`; otherwise `422 {"error": "invalid_report"}`.
+- `path` is optional, MUST match `^/?[A-Za-z0-9._/-]{1,255}$`; otherwise `422 {"error": "invalid_report"}`.
+- Rate limit `SEALCOMMS_PRELOGIN_REPORTS_PER_MINUTE` per client IP; every attempt counts, valid or not. Beyond it `429 {"error": "rate_limited"}` and nothing is recorded. A failure of the store behind the rate limiter is `503 replay_store_unavailable` (5.6).
 - Success `202` with body `{}`. The server emits the incident of the same name with `verified: false` and the client IP truncated (IPv4: last octet set to `0`; IPv6: first three groups followed by `::`).
 
 ### 5.4 `POST /sealcomms/incidents` (sealed, authenticated)
@@ -281,10 +288,11 @@ A normal protected route (sealed JSON body, 5.5). Envelope `data`:
 { "code": "rid_mismatch", "path": "/api/v1/notes" }
 ```
 
-- `code` MUST be one of `response_invalid`, `rid_mismatch`, `response_window`, `file_invalid`; otherwise sealed `422`.
+- This endpoint is never a handshake route.
+- `code` MUST be one of `response_invalid`, `rid_mismatch`, `response_window`, `file_invalid`; otherwise sealed status `422` with `data: {"error": "invalid_report"}`.
 - `path` optional, max 255 chars; the server keeps only the part before `?`.
-- Rate limit `SEALCOMMS_SESSION_REPORTS_PER_MINUTE` per session; beyond it sealed `429`.
-- Success: sealed `200` with `data: null`. Incident `client_response_invalid` with the reported code in its context.
+- Rate limit `SEALCOMMS_SESSION_REPORTS_PER_MINUTE` keyed by the session id; every attempt counts. Beyond it sealed status `429` with `data: {"error": "rate_limited"}`. A rate-limiter store failure is `503 replay_store_unavailable`.
+- Success: sealed status `200` with `data: null`. Incident `client_response_invalid`; the event's `code` is the reported code and `context.reported_code` repeats it; `context.path` is the reported path without query.
 
 ### 5.5 Carriers on protected routes
 
@@ -307,8 +315,8 @@ Response carriers:
 
 | Response | Wire |
 | --- | --- |
-| Sealed JSON | `content-type: application/json`, `cache-control: no-store`, HTTP status = the host status, body exactly `{"response": R}` (6.9) |
-| Sealed download segment | `200`, `content-type: application/octet-stream`, `content-length` = wire length, `cache-control: no-store`, header `x-sealcomms-envelope: R` (descriptor, 9.5), body = block stream |
+| Sealed JSON | **HTTP `200` always**, `content-type: application/json`, `cache-control: no-store`, body exactly `{"response": R}` (6.9). The host status (including 204, 205, 304, 4xx and 5xx) travels only inside the envelope and is authoritative. |
+| Sealed download segment | `200`, `content-type: application/octet-stream`, `content-length` = wire length, `cache-control: no-store`, header `x-sealcomms-envelope: R` (descriptor, 9.5), body = block stream. Host headers are kept except `content-*`, `transfer-encoding`, `content-disposition`, `content-range`, `accept-ranges`, `etag` and `last-modified` (name, size and etag travel in the descriptor). |
 | Mechanism error (clear) | See 5.6 |
 
 ### 5.6 Mechanism error body (clear)
@@ -324,7 +332,7 @@ x-sealcomms-error: window_expired
 {"sealcomms_error": {"code": "window_expired", "server_time": "2026-11-29T12:34:56Z"}}
 ```
 
-The status is given per code in section 11. A client on a protected route MUST accept a clear body only if it has exactly this shape; any other clear body is `response_invalid` (8.5).
+The status is given per code in section 11. The shape is closed: the top-level object has the single key `sealcomms_error`, whose object has exactly `code` (string) and `server_time` (a valid `TIME`). A client on a protected route MUST accept a clear body only if it has exactly this shape; any other clear body is `response_invalid` (8.5). Mechanism errors are the only responses of a protected route whose HTTP status is not `200`.
 
 ---
 
@@ -428,7 +436,7 @@ Plaintext is a JSON object. Field order and serialization below are REQUIRED for
 | --- | --- | --- |
 | `v` | string | `sealcomms-v1` |
 | `method` | string | Upper-case HTTP method the client used. |
-| `path` | string | Request path as the client sent it on the request line: percent-encoding and case untouched, no query, trailing `/` removed unless the path is `/`. With a BFF this is the browser-facing route path. |
+| `path` | string | Request path as the client sent it on the request line: percent-encoding and case untouched, no query, **every** trailing `/` removed (`/a//` → `/a`); a path made only of slashes becomes `/`. Inner slashes are kept. With a BFF this is the browser-facing route path. |
 | `query` | string | Raw query string as sent, without `?`; `""` when there is none. Always present. |
 | `minute` | string | `MINUTE(t)` of the key used. |
 | `segment` | integer ≥ 0 | Downloads only: requested segment (9.5). |
@@ -454,7 +462,7 @@ The minimum decoded payload length is 40 bytes (24 nonce + 16 tag). Vectors: `ve
 | `rid` | base64 of the 24-byte nonce of the request being answered. |
 | `method`, `path` | Copied from the opened request envelope. |
 | `minute` | `MINUTE(t)` of the server's clock when sealing; key = minute key of that minute. |
-| `status` | Integer HTTP status of the response. |
+| `status` | Integer status of the host response (100..599). Authoritative: the wire status of a sealed JSON response is always 200 (5.5). |
 | `file` | Download descriptor (9.5), only in `x-sealcomms-envelope`. |
 | `data` | The host's JSON response body; `null` for an empty body; a JSON string for a non-JSON textual body. |
 
@@ -512,13 +520,15 @@ Every rejection happens **before** the host action runs, returns the clear error
 
 #### 7.2.1 Carrier selection
 
-1. JSON content type and body is an object whose `request` is a string → JSON carrier.
-2. `multipart/form-data` with a text field `request` → multipart carrier.
-3. Any JSON, multipart or `application/x-www-form-urlencoded` body that is not one of the above → `plain_body`.
-4. Header `x-sealcomms-proof` present → proof carrier. A non-empty body is allowed only for the raw sealed body (envelope has `body`, method is not GET/HEAD/DELETE); otherwise `plain_body`.
-5. Otherwise → `plain_body` for methods that carry a body with a structured content type, else `missing_proof`.
+"Structured" means a JSON, `multipart/form-data` or `application/x-www-form-urlencoded` content type.
 
-On handshake routes the JSON carrier is the only valid one; the `handshake` object is read first (7.7).
+1. JSON content type and the body is an object whose `request` is a string → JSON carrier.
+2. `multipart/form-data` with a text field `request` → multipart carrier. Other text fields are dropped: the host input is exactly `data`.
+3. Any other non-empty structured body, and any `multipart/form-data` request without `request` → `plain_body`.
+4. Header `x-sealcomms-proof` present → proof carrier. A non-empty body is allowed only for the raw sealed body: the envelope has `body` and the method is not GET/HEAD/DELETE. A body without `body` in the envelope, or on GET/HEAD/DELETE, is `plain_body`; `body` in the envelope without a body is `file_manifest`.
+5. No proof header: a body-carrying method with a structured content type and an empty body → `plain_body`; everything else (including a non-empty `text/plain` body) → `missing_proof`.
+
+After opening: `files` outside the multipart carrier is `file_manifest`; in the multipart carrier the set of file parts MUST equal the manifest keys (an absent manifest equals the empty set). On handshake routes the JSON carrier is the only valid one; the `handshake` object is read first (7.7). Vectors: `negative.json` kind `manifest_check`.
 
 #### 7.2.2 Payload opening
 
@@ -580,8 +590,8 @@ Nonces are scoped per session (or per handshake), so the same nonce in two sessi
 ### 7.5 Sealing responses
 
 - If the host response asks the web server to serve a file directly (`x-accel-redirect`, `x-sendfile`, or equivalent) → `500 unsupported_response`: such content would bypass encryption.
-- A successful (2xx) response that is a file/stream response, or whose non-empty body is not JSON, is a download: segmented (9.5).
-- Every other response is sealed as JSON with the host status (6.9). The host's headers are kept except `content-type`, `content-length`, `content-encoding` and `transfer-encoding`; `cache-control: no-store` is set.
+- A successful (2xx) response that is a file/stream response, or whose non-empty body has a non-JSON content type, is a download: segmented (9.5). A response with a JSON content type (`application/json` or `*/*+json`) is never a download; if its body is not valid JSON, `data` is the body as a JSON string.
+- Every other response is sealed as JSON (6.9): HTTP status `200`, the host status inside the envelope. The host's headers are kept except `content-type`, `content-length`, `content-encoding` and `transfer-encoding`; `cache-control: no-store` is set.
 - A storage object that disappears while reading its metadata is answered as a sealed `404` (never a `500` or a clear body).
 
 **Client check** of a sealed JSON response (`negative.json` kind `open_response`):
@@ -593,9 +603,10 @@ for delta in [0, -60, +60]: try minute_key(binding, MINUTE(client_now + delta))
     not an object / wrong v          -> response_invalid
     env.minute != tried minute       -> response_window
     env.rid != base64(request nonce) -> rid_mismatch
-    env.method != request method, env.path != request path, env.status != HTTP status
+    env.method != request method, env.path != request path, HTTP status != 200,
+    env.status not an integer in 100..599
                                      -> response_invalid
-    accept env.data
+    accept env.status and env.data
 none opened -> response_invalid
 ```
 
@@ -605,7 +616,7 @@ none opened -> response_invalid
 
 The decrypted input replaces the request input the host sees (JSON input for the JSON carrier; form fields and files for multipart; form input from `data` for DELETE and raw sealed bodies; for GET and HEAD `data` is ignored and SHOULD be `null` — parameters travel in the bound query).
 
-Because the host's global input normalizers ran on the envelope, not on its content, the server MUST run the host framework's normal input normalization again over the decrypted input (for example: trim strings and convert empty strings to `null`). Fields named in `password_fields` MUST be left untouched. A decrypted raw body is never altered. The step MUST be idempotent.
+Because the host's global input normalizers ran on the envelope, not on its content, the server MUST run the host framework's normal input normalization again over the decrypted input (for example: trim strings and convert empty strings to `null`). Fields named in `password_fields` MUST be left untouched, at any nesting depth. A decrypted raw body is never altered. The step MUST be idempotent.
 
 ### 7.7 Handshake routes and session binding
 
@@ -613,11 +624,11 @@ On a handshake route:
 
 1. Read `handshake.id`; missing or empty → `handshake_required`.
 2. **Consume** the handshake secret with an atomic take (get-and-delete) from the nonce store **before** judging anything else: store error → `503 replay_store_unavailable`; absent, already taken, or not decryptable → `handshake_expired`. Only the caller whose take removed the entry may use it, so two concurrent consumers can never both succeed. A failed request still burns the handshake.
-3. Read `handshake.public_key`; missing → `handshake_required`; not valid base64 or not 32 bytes → `handshake_invalid`.
+3. Read `handshake.public_key`; absent, `null` or `""` → `handshake_required`; any other value that is not a string, not valid base64 or not 32 bytes → `handshake_invalid`.
 4. Derive `binding` (6.6); failure → `handshake_invalid`. Wipe the handshake secret.
 5. Continue with 7.2–7.6 using `binding` and the handshake nonce scope.
 6. If the host action creates a session (login), the host MUST attach `binding` to that session through the session binding contract (NOTES-for-implementers). Other handshake routes (e.g. password reset) use the binding for that single exchange only.
-7. The response is sealed with `binding`. A login response SHOULD include `server_time` inside `data`.
+7. The response is sealed with `binding`. When `handshake_server_time` is on (default), a 2xx JSON-object response without `server_time` gets `server_time = TIME(now)` added to `data`.
 
 The handshake secret is stored at rest as `base64(nonce24 || secretbox(s_sk, nonce24, K_hs))` with `K_hs = BLAKE2b-256(key = transport_secret, msg = ASCII("sealcomms-v1/handshake-store"))`.
 
@@ -652,7 +663,7 @@ Session states: `NO_SESSION`, `SESSION` (binding + state snapshot, 8.6).
 ```
 UNKNOWN --details ok--> SECURE | PLAIN
 UNKNOWN --details unusable--> UNAVAILABLE
-any     --refresh unusable--> keep previous good state until its TTL, then UNAVAILABLE (8.3)
+any     --refresh unusable--> keep previous good state within the limits of 8.3, then UNAVAILABLE
 UNAVAILABLE --details ok--> SECURE | PLAIN
 SESSION --verified state differs from snapshot--> end session, message state_changed -> NO_SESSION
 SESSION --401 missing_key--> end session, message session_ended -> NO_SESSION
@@ -664,8 +675,10 @@ NO_SESSION --login on PLAIN--> downgrade check (8.2) -> SESSION(plain)
 
 Input: the details answer, pinned keys, `audience = location.host` (lowercase host plus `:port` when non-default), `now` = **local, uncorrected** clock. Vectors: `negative.json` kind `details_decision`.
 
-1. Parse. Missing `sealcomms`, wrong `version`, unknown `state`, or (in `secure`) a `public_key` not decoding to 32 bytes or a non-string `key_id`/`signing_key_id` → `UNAVAILABLE`, no incident (treated like a network failure).
-2. **No pinned keys (dev mode)**: accept as is — `secure` → `SECURE`, `plain` → `PLAIN`, `misconfigured` → `UNAVAILABLE`; `verified = false`; log a warning.
+1. Parse. Missing `sealcomms`, wrong `version`, unknown `state`, or (in `secure`) a `public_key` not decoding to 32 bytes or a non-string `key_id`/`signing_key_id` → `UNAVAILABLE`, no incident (treated like a network failure). An empty `signing_key_id` is a string (server without a signing key, 5.1).
+2. **No pinned keys**:
+   - with `dev: true` (dev mode): accept as is — `secure` → `SECURE`, `plain` → `PLAIN`, `misconfigured` → `UNAVAILABLE`; `verified = false`; log a warning;
+   - otherwise → `UNAVAILABLE`, no incident, log a warning (a production build without pins is a configuration error).
 3. **Pinned keys**:
    - Statement absent: `plain` → `UNAVAILABLE` + incident `downgrade_attempt`; other states → `UNAVAILABLE` + incident `details_signature`.
    - Statement not an object, or any of `state, key_id, public_key, signed_at, audience, signing_key_id, signature` not a string → `UNAVAILABLE` + `details_signature`.
@@ -684,17 +697,17 @@ Incidents are reported through 5.3 at most once per code per 60 s.
 
 - A usable answer is cached for **300 s**. An `UNAVAILABLE` result is retried after **3 s**.
 - Concurrent loads are coalesced into one request.
-- When a refresh fails and a previous good answer exists, the previous answer is kept and the next refresh is scheduled 3 s later — except that, with pinned keys, a `PLAIN` answer is never kept longer than 300 s after it was obtained (after that the client is `UNAVAILABLE`).
+- When a refresh fails and a previous good answer exists, the previous answer is kept and the next refresh is scheduled 3 s later, within these limits: a verified `SECURE` answer is kept while its statement would still pass the 24 h freshness check of 8.2 (local clock); a `PLAIN` answer and any dev-mode answer are kept at most 300 s after they were obtained. After that the client is `UNAVAILABLE`.
 - Before calling a handshake route the client MUST hold a details answer not older than 300 s.
 
 Clock correction (`offset = server_time - local_time`, `client_now = local_now + offset`):
 
 | Source | When used |
 | --- | --- |
-| Verified statement `signed_at` | Whenever a `secure` statement verifies, if its `signed_at` is ≥ the last accepted `signed_at` (monotonic: never moves back to an older signed time) |
+| Verified statement `signed_at` | Whenever a `secure` statement verifies, if `\|local_now - signed_at\| ≤ 300` s and its `signed_at` is ≥ the last accepted `signed_at` (monotonic). A statement older than that still verifies (24 h) but does not move the clock; large skews are corrected by the sealed login `server_time` and the `window_expired` retry. |
 | `server_time` in the sealed login response `data` | After a successful login |
 | `server_time` of a clear `window_expired` error | Only to perform the single retry (8.7) |
-| `server_time` of the details answer | Dev mode only |
+| `server_time` of the details answer | Dev mode only (no pinned keys, `dev: true`) |
 
 The corrected clock is used for minute ids, handshake expiry and response opening. Statement freshness (8.2) uses the local clock.
 
@@ -705,10 +718,10 @@ Vectors: `negative.json` kind `verify_handshake`.
 1. `POST` the handshake endpoint. Network failure or non-200 → message `unavailable` (or `throttled` on `429`), no login.
 2. `id`, `public_key`, `expires_at` MUST be strings; `expires_at` MUST parse and satisfy `client_now < expires_at ≤ client_now + 300`; `public_key` MUST decode to 32 bytes.
 3. With pinned keys, `signature` MUST decode to 64 bytes and verify (6.4) under a pinned key with the client's `audience`. The handshake's signing key id is `key_id(signer)`.
-4. Without pinned keys: accepted as `unverified` only in dev mode, with a warning; otherwise invalid.
+4. Without pinned keys: accepted as `unverified` only with `dev: true`, with a warning; otherwise invalid.
 5. Invalid → no login, incident `handshake_signature` (5.3), message `generic`.
 6. Generate `(c_sk, c_pk)`, derive `binding` (6.6), send the handshake route with the JSON-with-handshake carrier. Wipe `c_sk` and `shared`.
-7. On a successful sealed login response: store the binding (8.6.1) and the snapshot `{state: "secure", key_id}` with the session token, and correct the clock from `server_time`.
+7. On a successful (envelope status 2xx) sealed response of a route in `loginRoutes`: store the binding (8.6.1) and the snapshot `{state: "secure", key_id}` with the session token, and correct the clock from `server_time`. On other handshake routes the binding is discarded after the exchange.
 
 On `PLAIN`, before a handshake route: with pinned keys, the login is allowed only if the current `PLAIN` state is `verified`; otherwise refuse locally, report `downgrade_attempt`, message `unavailable`. A successful plain login stores the snapshot `{state: "plain", key_id: ""}` and no binding.
 
@@ -718,7 +731,7 @@ On `PLAIN`, before a handshake route: with pinned keys, the login is allowed onl
 2. Non-handshake route without a stored binding → message `session_ended`, end session, do not send.
 3. Build the final URL (including query parameters supplied separately), take `path` and `query` from it (6.8), seal, pick the carrier (5.5).
 4. Response:
-   - `{"response": R}` → open (7.5); a client-side failure reports `response_invalid` / `rid_mismatch` / `response_window` through 5.4 (best effort, never recursively) and shows `generic`.
+   - HTTP `200` with `{"response": R}` → open (7.5); the application sees the envelope status and `data` (for 204/205/304 an empty body). A client-side failure reports `response_invalid` / `rid_mismatch` / `response_window` through 5.4 (best effort, never recursively) and shows `generic`.
    - A clear mechanism error (5.6) → handle per 8.7/8.8.
    - Anything else (clear body that is not a mechanism error, missing body) → `response_invalid`, reported, message `generic`.
 5. A BFF MAY wrap sealed bodies one level down (e.g. `{"entity": {"response": R}}`); clients MAY open sealed objects found as direct children of the top-level object, but MUST require at least one sealed object or a mechanism error.
@@ -749,7 +762,7 @@ The hardening that is possible is **wrapping at rest**:
 
 - `wrapped` protects against reading the stored binding from a copy of browser storage (storage dumps, disk forensics, sync or backup of local storage, a script that can read storage but not run in the page later). It does **not** protect against code running in the page, which can call `decrypt` through the key handle or read the unwrapped key from memory (section 2.3).
 - If the wrapping key is missing or unwrapping fails, the stored binding is unusable: the client ends the session (`session_ended`), it never falls back to treating the ciphertext as a key.
-- The wrapping key is per browser profile and origin; it MAY be kept across sessions, and MUST be deleted when the user logs out explicitly.
+- The wrapping key is per browser profile and origin and is deleted on **every** session end (logout, `missing_key`, state change, unusable record); a new one is generated at the next login.
 - This mode is local to the client and has no effect on the wire; there are no vectors for it.
 
 ### 8.7 Retries
@@ -867,12 +880,13 @@ count == 0, final and not ended, or total != expected_size   -> file_invalid
 
 ### 9.5 Segmented downloads
 
-The client requests segment `n` with the proof carrier and `"segment": n` in the envelope (any extra body for non-GET downloads goes in `data`). For each segment request the server:
+The client requests segment `n` with the proof carrier and `"segment": n` in the envelope (any extra body for non-GET downloads goes in `data`). Download helpers always send `segment`, starting with `0`. A request without `segment` means segment `0`; a client that did not send it accepts the answer only if the descriptor says `segment: 0`, and requests the remaining segments with `segment`. A `segment` that is not a JSON integer is `segment_out_of_range`. For each segment request the server:
 
 1. Determines the file size `S`; `segments = max(1, ceil(S / segment_size))`.
 2. `n` outside `0..segments-1` → `segment_out_of_range`.
 3. `offset = n × segment_size`, `length = min(segment_size, S - offset)`, `first_block = offset / block_size`.
-4. Fresh prefix; seals the descriptor in a response envelope (`status: 200`, `data: null`) and the segment blocks with the file key of that envelope's minute key; `final` only for the last segment.
+4. Vectors: `negative.json` kind `segment_bounds`.
+5. Fresh prefix; seals the descriptor in a response envelope (`status: 200`, `data: null`) and the segment blocks with the file key of that envelope's minute key; `final` only for the last segment.
 
 Descriptor (`file` field, this order):
 
@@ -904,6 +918,8 @@ Normative for interoperability between `sealcomms-js` components only; the API i
 - The worker, on that fetch, asks the page through the port: `{t: "segment", n, q}` → page replies `{url, init, q}` (a fully built sealed request); the worker fetches it and reports `{t: "response", n, ok, status, text | header, q}`; the page opens the descriptor and replies `{t: "key", key, prefix, firstBlock, info: {name, size, blockSize, segments, segmentSize}, q}`, or `{t: "retry", q}` (single `window_expired` retry), or `{t: "abort", q}`.
 - The worker decrypts block by block into a `ReadableStream` and answers the iframe navigation with `content-disposition: attachment; filename*=UTF-8''<percent-encoded>`, `content-length`, `accept-ranges: bytes`, `cache-control: no-store`; a `range: bytes=<start>-` request after the first answer is served as `206` by resuming at the containing segment and skipping already-delivered bytes.
 - Liveness: the page pings every 5 s (`{t: "ping"}` → `{t: "pong", delivered}`); with no pong for 15 s it opens a new channel and posts `{t: "resume", id}`; the worker restarts the segment in progress and skips what it already produced. A worker waits 20 s for a resume before failing. The page gives up if the first key is not delivered within 20 s and falls back. A registered transfer not navigated within 60 s is discarded.
+- `q` is a correlation id: the page echoes the `q` of each worker request in its reply. When the page gives up waiting for the first key (20 s) it posts `{t: "abort"}` without `q`, and the worker frees the transfer.
+- The worker does not see the file type: the download is served as `application/octet-stream`.
 - Terminal messages from the worker: `{t: "done"}`, `{t: "error", code: "file_invalid" | "response_invalid"}`, `{t: "cancelled"}`.
 - The worker never receives the binding key or a minute key, wipes each file key at the end of its segment, and serves only same-origin requests inside its scope.
 - Fallback when the worker is unavailable: in-memory download of all segments; for files ≥ 500 MB show `sealcomms.download_unsupported` first.
@@ -913,10 +929,10 @@ Normative for interoperability between `sealcomms-js` components only; the API i
 ## 10. BFF behaviour
 
 1. Forward sealed payloads, proof headers and sealed response bodies byte for byte; never open, re-encode or log them. Forward `x-sealcomms-envelope` and `x-sealcomms-error` response headers and the response status unchanged.
-2. For every request carrying a sealed payload, obtain the nonce without opening anything: first 24 bytes of the decoded `x-sealcomms-proof`, or of the JSON body's `request`, or (multipart) the `x-sealcomms-nonce` header, which MUST decode to 24 bytes.
+2. For every request carrying a sealed payload, obtain the nonce without opening anything: first 24 bytes of the decoded `x-sealcomms-proof`, or of the JSON body's `request`, or (multipart) the `x-sealcomms-nonce` header, which MUST decode to 24 bytes. If a sealed carrier is present but does not decode (bad base64, fewer than 40 bytes, a nonce header that is not 24 bytes, a multipart request without `x-sealcomms-nonce`), the BFF answers a clear `400 invalid_payload` (5.6) itself and does not call the API.
 3. Compute the route signature (6.10) at the single place that knows the final API method and URL, and set `x-sealcomms-client`, `x-sealcomms-route`, `x-sealcomms-route-signature`, overwriting any incoming values.
 4. Forward the browser's query string to the API unchanged.
-5. Forward the public host the browser used (`x-forwarded-host`, including a non-default port), the scheme (`x-forwarded-proto`) and the client IP (`x-forwarded-for`) as established by the front proxy; the API trusts these only from configured proxies (13.3).
+5. Forward the public host the browser used (`x-forwarded-host`, including a non-default port), the scheme (`x-forwarded-proto`) and the client IP (`x-forwarded-for`) as established by the front proxy (first entry of a list for host and proto); the API trusts these only from configured proxies (13.3).
 6. The details and handshake endpoints are proxied with `cache-control: no-store` and the forwarded host, so the API signs the right audience.
 7. Without a nonce (excluded or plain routes) no route headers are added.
 
@@ -1014,7 +1030,7 @@ The context MUST NOT contain keys, tokens, nonces, payloads, decrypted bodies, f
 | `missing_key` | low | no | `missing_key` |
 | `segment_out_of_range` | low | no | `segment_out_of_range` |
 
-State incidents are raised by every failing occurrence and cleared by the recovery signal; the host decides when a recovery is stable.
+State incidents are raised by every failing occurrence and cleared by the recovery signal; the host decides when a recovery is stable. The library emits `clear` only for `replay_store_unavailable`. Configuration is fixed for a process, so the library never emits `misconfigured`/`clear`: the host clears it, for example when a correctly configured process starts.
 
 ### 12.3 Recommended host handling (non-normative)
 
@@ -1043,7 +1059,7 @@ State incidents are raised by every failing occurrence and cleared by the recove
 
 `audience` = lowercase host as seen by the browser, followed by `:port` only when the port is not the default for the scheme (80 for http, 443 for https). IPv6 literals keep their brackets. The server derives it from `host`, or from `x-forwarded-host` / `x-forwarded-proto` only when the immediate peer is in `SEALCOMMS_TRUSTED_PROXIES`. With an empty list nobody is trusted. The browser uses `location.host`. Behind a BFF, the BFF and the proxy in front of it must preserve the public host and port, and the BFF must be a trusted proxy of the API.
 
-The client IP used for rate limits and incidents follows the same trust rule.
+When `x-forwarded-host` or `x-forwarded-proto` holds a comma-separated list, the first entry is used. The client IP used for rate limits and incidents follows the same trust rule: walk `x-forwarded-for` from the right, skipping trusted proxies; the first untrusted address is the client.
 
 ### 13.4 Nonce store
 
@@ -1123,6 +1139,19 @@ Where the reference behaviour had an ambiguity or a wart, v1 chooses the followi
 26. **The browser wraps the binding key at rest with a non-extractable AES-GCM key in IndexedDB when available (`bindingStorage: auto`), falling back to plain storage** — WebCrypto has no XSalsa20-Poly1305 or BLAKE2b, so the binding key itself cannot be non-extractable without abandoning libsodium compatibility; wrapping is the hardening that keeps the protocol unchanged (8.6.1).
 27. **Non-browser clients take pinned keys from build-time application configuration** — there is no secure run-time source for trust anchors (8.10).
 28. **Default endpoint paths live under `/sealcomms/`, each configurable** — one predictable namespace, independent of the host's auth routes.
+29. **Sealed JSON responses always travel as HTTP 200; the envelope status is authoritative** — HTTP forbids bodies on 204/205/304 and the wire status is unauthenticated; it also hides host statuses from intermediaries.
+30. **Paths drop every trailing slash** — one normalization rule that both sides compute the same way.
+31. **A `secure` server without a signing key publishes `signing_key_id: ""` and `signing_keys: []`** — keeps the field a string so dev-mode clients can reach `SECURE`.
+32. **Unsigned answers need both no pins and `dev: true`** — the absence of pins alone is a configuration error in production builds.
+33. **Clear mechanism errors have a closed shape** — clients can reject anything else without guessing which fields are additive.
+34. **Carrier and envelope mismatches are typed errors** (`plain_body`, `file_manifest`), extra multipart text fields are dropped, a missing `segment` means 0 — removes undefined combinations.
+35. **JSON-typed responses are never downloads** — an invalid JSON body is sealed as a JSON string instead of surprising the client with a segment.
+36. **Previous good answers are kept per state** (verified secure up to the 24 h statement window, plain and dev at most 300 s) — matches the risk of each state.
+37. **Clock correction from `signed_at` only for statements within 300 s of the local clock** — a replayed old statement can no longer skew the clock.
+38. **The wrapping key is deleted on every session end** — the conservative reading; it costs one key generation per login.
+39. **`loginRoutes` separates session-creating handshake routes** — storing a binding after a password reset would end in `missing_key`.
+40. **A BFF answers undecodable sealed carriers with `400 invalid_payload` itself** — forwarding unsigned would surface as a confusing `route_mismatch`.
+41. **Small operational rules** — report limits are integers ≥ 1, invalid trusted-proxy entries are ignored with a warning, invalid endpoint paths make the server `misconfigured`, `password_fields` apply at any depth, `SEALCOMMS_REQUIRE_SHARED_STORE` parses like the main flag, forwarded host/proto lists use their first entry, report endpoints have defined `422`/`429` bodies.
 
 ---
 
@@ -1147,8 +1176,8 @@ All vectors are deterministic (fixed keys, nonces, prefixes and timestamps) and 
 | `response-envelope.json` | Success, error, empty and download-descriptor responses (6.9) |
 | `file-blocks.json` | File keys and block streams: upload, empty file, two download segments, compact block size (9) |
 | `bff-route.json` | Route strings and HMAC signatures for two clients (6.10) |
-| `query.json` | Query normalization and equality (7.3) |
-| `negative.json` | Procedure checks with expected outcomes: tampering, windows and skew-probe settings, route and BFF failures (including the mandatory route signature), response binding, handshake and details decisions (including a promoted signing key), state changes against the session snapshot, low-order points, block stream attacks |
+| `query.json` | Query normalization and equality (7.3), path normalization (6.8) |
+| `negative.json` | Procedure checks with expected outcomes: tampering, windows and skew-probe settings, route and BFF failures (including the mandatory route signature), response binding, handshake and details decisions (including a promoted signing key), state changes against the session snapshot, segment bounds, manifest and carrier consistency, dev flag, unsigned `secure` server, HTTP 200 wire status, low-order points, block stream attacks |
 
 Conventions: `*_hex` lowercase hex, `*_b64` standard base64, `timestamp`/`now` Unix seconds. Large block streams are given by SHA-256 plus the first block's head; the plaintext of a file case is `byte[i] = (i*31 + 7 + seed) & 0xff`. The compact case uses `block_size = 64` to exercise the primitive only; v1 traffic always uses 65536.
 
