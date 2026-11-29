@@ -567,6 +567,26 @@ add('query.json', {
     { name: 'invalid_escape_literal', query: 'p=%zz%4', normalized: [['p', '%zz%4']] },
     { name: 'value_with_equals', query: 'k=a=b', normalized: [['k', 'a=b']] }
   ],
+  names: [
+    { query: 'page=2&sort=-created_at', valid: true },
+    { query: 'filter%5Bstatus%5D=open', valid: true },
+    { query: 'filter[status]=open&tags[]=a&tags[]=b', valid: true },
+    { query: 'a[b][c]=1&a[]=2', valid: true },
+    { query: 'debug', valid: true },
+    { query: 'user_id=1', valid: true },
+    { query: 'a.b=1', valid: false },
+    { query: 'a%2Eb=1', valid: false },
+    { query: 'a+b=1', valid: false },
+    { query: 'a%20b=1', valid: false },
+    { query: 'a[b=1', valid: false },
+    { query: 'a]=1', valid: false },
+    { query: 'a[b]c=1', valid: false },
+    { query: 'a[b][=1', valid: false },
+    { query: '[a]=1', valid: false },
+    { query: '=1', valid: false },
+    { query: 'a[x.y]=1', valid: false },
+    { query: 'a%00=1', valid: false }
+  ],
   paths: [
     { path: '/', normalized: '/' },
     { path: '/api/v1/notes', normalized: '/api/v1/notes' },
@@ -613,7 +633,52 @@ add('route-patterns.json', {
     rp('/auth/*', 'name', 'auth.login', false),
     rp('public.*', 'name', 'public', false)
   ],
-  invalid: ['/api/v1/note*', '/api/**x/a', 'auth.lo*in', '', '/api/{}/x', '/api/{id}/{id}']
+  invalid: ['/api/v1/note*', '/api/**x/a', 'auth.lo*in', '', '/api/{}/x', '/api/{id}/{id}', '/a/**/b/**', 'auth.**.x.**', '/a\u0001b', '/a\nb', '/' + 'x/'.repeat(64) + 'y'],
+  limits: [
+    { name: 'path_2048_bytes_ok', subject_type: 'path', subject: '/' + 'a'.repeat(2047), expect: 'ok' },
+    { name: 'path_2049_bytes', subject_type: 'path', subject: '/' + 'a'.repeat(2048), expect: 'route_too_long' },
+    { name: 'path_64_segments_ok', subject_type: 'path', subject: '/s'.repeat(64), expect: 'ok' },
+    { name: 'path_65_segments', subject_type: 'path', subject: '/s'.repeat(65), expect: 'route_too_long' },
+    { name: 'name_256_bytes_ok', subject_type: 'name', subject: 'n'.repeat(256), expect: 'ok' },
+    { name: 'name_257_bytes', subject_type: 'name', subject: 'n'.repeat(257), expect: 'route_too_long' },
+    { name: 'name_65_segments', subject_type: 'name', subject: Array(65).fill('n').join('.'), expect: 'route_too_long' }
+  ],
+  pathological: [
+    { pattern: '/a/**/b', subject_type: 'path', subject: '/a' + '/a'.repeat(62) + '/c', match: false },
+    { pattern: '/**/a/a/a/a/b', subject_type: 'path', subject: '/a'.repeat(64), match: false },
+    { pattern: '/a/a/**/a/a', subject_type: 'path', subject: '/a'.repeat(64), match: true }
+  ],
+  captures: [
+    { value: '7', valid: true },
+    { value: 'report-2026.pdf', valid: true },
+    { value: '%41bc', valid: true },
+    { value: '.', valid: false },
+    { value: '..', valid: false },
+    { value: '%2e%2e', valid: false },
+    { value: 'a%2Fb', valid: false },
+    { value: 'a%2fb', valid: false },
+    { value: 'a%5Cb', valid: false },
+    { value: 'a%2Eb', valid: false },
+    { value: 'a\\b', valid: false },
+    { value: 'a\u0000b', valid: false },
+    { value: 'a\u007fb', valid: false }
+  ]
+});
+
+// ---- handshake buckets (5.2) ----
+add('handshake-buckets.json', {
+  construction: 'bucket keys per prefix; limit = max(1, floor(cap * share / 100)); default shares: v4 /32 2, /24 10; v6 /64 2, /56 10, /48 25',
+  spec_section: '5.2',
+  cap: 10000,
+  shares: { v4: { 32: 2, 24: 10 }, v6: { 64: 2, 56: 10, 48: 25 } },
+  limits: { v4: { 32: 200, 24: 1000 }, v6: { 64: 200, 56: 1000, 48: 2500 } },
+  cases: [
+    { ip: '203.0.113.9', buckets: ['v4/32:203.0.113.9', 'v4/24:203.0.113.0'] },
+    { ip: '::ffff:203.0.113.9', buckets: ['v4/32:203.0.113.9', 'v4/24:203.0.113.0'] },
+    { ip: '2001:db8:1:2:aaaa::1', buckets: ['v6/64:2001:db8:1:2::', 'v6/56:2001:db8:1::', 'v6/48:2001:db8:1::'] },
+    { ip: '2001:db8:1:2ff::1', buckets: ['v6/64:2001:db8:1:2ff::', 'v6/56:2001:db8:1:200::', 'v6/48:2001:db8:1::'] },
+    { ip: '2001:db8:abcd:12ab::9', buckets: ['v6/64:2001:db8:abcd:12ab::', 'v6/56:2001:db8:abcd:1200::', 'v6/48:2001:db8:abcd::'] }
+  ]
 });
 
 // ---- client IP and rate keys ----
@@ -717,6 +782,13 @@ const viaBff = (r, real, client, route, signature) => ({
     neg({ name: 'bff_allowlist_other_method', ...base, bff_routes: allow, request: viaBff(bffReq, del, 'web', 'POST /bff/notes/7', sd), expect: { error: 'route_not_allowed' } });
     const sa = routeSignature(bffSecrets.admin, routeString('admin', 'POST /bff/notes/7', 'PUT', '/api/v1/notes/7', minuteId(T0), bffReq.nonce_b64));
     neg({ name: 'bff_allowlist_other_client', ...base, bff_routes: allow, request: viaBff(bffReq, real, 'admin', 'POST /bff/notes/7', sa), expect: { error: 'route_not_allowed' } });
+    for (const [cname, seg] of [['dotdot', '..'], ['encoded_dotdot', '%2E%2E'], ['encoded_slash', '7%2f8']]) {
+      const bp = `POST /bff/notes/${seg}`;
+      const ap = `/api/v1/notes/${seg}`;
+      const reqX = requestCase(`bff_capture_${cname}`, 'json_body', { timestamp: T0, method: 'POST', path: `/bff/notes/${seg}`, query: '', dataJson: 'null' });
+      const sx = routeSignature(bffSecrets.web, routeString('web', bp, 'PUT', ap, minuteId(T0), reqX.nonce_b64));
+      neg({ name: `bff_allowlist_capture_${cname}`, kind: 'open_request', binding_hex: hex(binding), payload: reqX.payload, now: T0, bff_secrets: bffSecrets, bff_routes: allow, request: viaBff(reqX, { method: 'PUT', path: ap }, 'web', bp, sx), expect: { error: 'route_not_allowed' } });
+    }
     neg({ name: 'bff_allowlist_client_without_entries', ...base, bff_routes: { web: [] }, request: viaBff(bffReq, real, 'web', 'POST /bff/notes/7', sig('web', T0)), expect: { error: 'route_not_allowed' } });
     neg({ name: 'session_bound_to_same_client', ...base, session_bff_client: 'web', request: viaBff(bffReq, real, 'web', 'POST /bff/notes/7', sig('web', T0)), expect: { ok: true, minute: bffReq.minute } });
     neg({ name: 'session_bound_to_other_client', ...base, session_bff_client: 'admin', request: viaBff(bffReq, real, 'web', 'POST /bff/notes/7', sig('web', T0)), expect: { error: 'client_mismatch' } });
@@ -857,6 +929,23 @@ neg({ name: 'blocks_wrong_declared_size', ...fBase, wire_hex: hex(compactWire), 
   neg({ name: 'blocks_empty_wire', ...fBase, wire_hex: '', expected_size: null, final: true, expect: { error: 'file_invalid' } });
 }
 
+// Query names and route length limits on the server (7.3).
+{
+  const badQ = requestCase('query_bad_name', 'proof_header', { timestamp: T0, method: 'GET', path: '/api/v1/notes', query: 'a.b=1', dataJson: 'null' });
+  neg({ name: 'request_query_name_with_dot', kind: 'open_request', binding_hex: hex(binding), payload: badQ.payload, now: T0, request: { method: 'GET', path: '/api/v1/notes', query: 'a.b=1' }, expect: { error: 'invalid_query' } });
+  const longPath = '/api/v1/' + 'x'.repeat(2041);
+  const longReq = requestCase('long_path', 'proof_header', { timestamp: T0, method: 'GET', path: longPath, query: '', dataJson: 'null' });
+  neg({ name: 'request_path_too_long', kind: 'open_request', binding_hex: hex(binding), payload: longReq.payload, now: T0, request: { method: 'GET', path: longPath, query: '' }, expect: { error: 'route_too_long' } });
+}
+
+// Published exclusions must be covered by the server's exclusions when the path spaces are the same (7.8).
+const ec = (name, excluded, published, covered) => neg({ name, kind: 'exclusions_cover', excluded, published, expect: { covered } });
+ec('cover_identical', ['/api/v1/public/**'], ['/api/v1/public/**'], true);
+ec('cover_literal_inside_glob', ['/api/v1/public/**'], ['/api/v1/public/links'], true);
+ec('cover_wider_published', ['/api/v1/public/links'], ['/api/v1/public/**'], false);
+ec('cover_name_patterns_ignored', ['public.*'], ['/api/v1/public/links'], false);
+ec('cover_empty_published', ['/api/v1/public/**'], [], true);
+
 // Plain sending decision (8.5): local and published exclusion lists must both match.
 const pa = (name, local, path, allowed) => neg({ name, kind: 'plain_allowed', published: EXCLUDED, local, path, expect: { allowed } });
 pa('plain_allowed_both_lists', ['/api/v1/public/**'], '/api/v1/public/links', true);
@@ -886,6 +975,8 @@ pa('plain_refused_not_local', [], '/api/v1/public/links', false);
   jr('json_paired_surrogate_ok', utf8(head + ',"data":"\\ud83d\\ude00"}'), null);
   jr('json_invalid_utf8', concat(utf8(head + ',"data":"'), new Uint8Array([0xc3, 0x28]), utf8('"}')), 'invalid_payload');
   jr('json_trailing_garbage', utf8(head + ',"data":null}x'), 'invalid_payload');
+  jr('json_depth_500_ok', utf8(head + ',"data":' + '['.repeat(499) + ']'.repeat(499) + '}'), null);
+  jr('json_depth_501', utf8(head + ',"data":' + '['.repeat(500) + ']'.repeat(500) + '}'), 'invalid_payload');
   const rhead = `{"v":"${VERSION}","rid":"${reqPost.nonce_b64}","method":"POST","path":"/api/v1/notes","minute":"${minuteId(T0)}"`;
   const js = (name, text, error) => neg({ name, kind: 'open_response', binding_hex: hex(binding), payload: sealPayload(utf8(text), resKey, det(`response-nonce/${name}`, 24)), now: T0, http_status: 200, request: { nonce_b64: reqPost.nonce_b64, method: 'POST', path: '/api/v1/notes' }, expect: error ? { error } : { ok: true, status: 200 } });
   js('json_status_integer_ok', rhead + ',"status":200,"headers":{},"data":null}', null);
@@ -943,7 +1034,8 @@ add('negative.json', {
     state_change: 'client compares a verified details outcome with the session snapshot (8.6)',
     segment_bounds: 'server computes the segment of a download, or refuses it (9.5)',
     manifest_check: 'server checks envelope file fields against the carrier and parts (7.2.1, 9.3)',
-    plain_allowed: 'client decides whether a route may be sent in plain on SECURE (8.5)'
+    plain_allowed: 'client decides whether a route may be sent in plain on SECURE (8.5)',
+    exclusions_cover: 'server checks that published exclusions are covered by its exclusions (7.8)'
   },
   cases: negatives
 });
@@ -967,7 +1059,7 @@ for (const [name, content] of Object.entries(files)) {
     writeFileSync(path, body);
   }
 }
-const count = Object.values(files).reduce((n, f) => n + (f.cases?.length ?? 0) + (f.equal?.length ?? 0) + (f.paths?.length ?? 0) + (f.invalid?.length ?? 0), 0);
+const count = Object.values(files).reduce((n, f) => n + (f.cases?.length ?? 0) + (f.equal?.length ?? 0) + (f.paths?.length ?? 0) + (f.invalid?.length ?? 0) + (f.limits?.length ?? 0) + (f.pathological?.length ?? 0) + (f.captures?.length ?? 0) + (f.names?.length ?? 0), 0);
 if (CHECK && differ) {
   console.error(`${differ} vector file(s) differ from the generator output`);
   process.exit(1);

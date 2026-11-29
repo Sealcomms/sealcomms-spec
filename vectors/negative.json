@@ -13,7 +13,8 @@
     "state_change": "client compares a verified details outcome with the session snapshot (8.6)",
     "segment_bounds": "server computes the segment of a download, or refuses it (9.5)",
     "manifest_check": "server checks envelope file fields against the carrier and parts (7.2.1, 9.3)",
-    "plain_allowed": "client decides whether a route may be sent in plain on SECURE (8.5)"
+    "plain_allowed": "client decides whether a route may be sent in plain on SECURE (8.5)",
+    "exclusions_cover": "server checks that published exclusions are covered by its exclusions (7.8)"
   },
   "cases": [
     {
@@ -729,6 +730,132 @@
           "x-sealcomms-client": "admin",
           "x-sealcomms-route": "POST /bff/notes/7",
           "x-sealcomms-route-signature": "2f7LQnJdKE+fthLSkR+SFr66JUzVClYuFpmjkJ6DUu8="
+        }
+      },
+      "expect": {
+        "error": "route_not_allowed"
+      }
+    },
+    {
+      "name": "bff_allowlist_capture_dotdot",
+      "kind": "open_request",
+      "binding_hex": "3f272852ef96e12abb3857783ae704158c6f71c2c5aee262a699867623574f4d",
+      "payload": "uqvRbD0p/TjcPqQG0en5ai6az2j7AIngZNRXfvMHoiQ+RCZJlgd1C0rgXUXTtJZ/uwvUCx4+mNbcNWKAw4t81JfFZ6tvIIAlrZg9lZqAlUiEaQSTJmeVKD2E9QMODD1XKkz5Md49WX4EVXTQEJ8KeiLyiIWJMoybtljYw33j0CxbBQjAehZxQtcUpFJS1w==",
+      "now": 1795955696,
+      "bff_secrets": {
+        "web": "web-bff-secret-0123456789abcdef-0123456789",
+        "admin": "admin-bff-secret-fedcba9876543210-98765432"
+      },
+      "bff_routes": {
+        "web": [
+          {
+            "browser": "POST /bff/notes/{id}",
+            "api": "PUT /api/v1/notes/{id}"
+          },
+          {
+            "browser": "GET /bff/notes",
+            "api": "GET /api/v1/notes"
+          }
+        ],
+        "admin": [
+          {
+            "browser": "* /admin/**",
+            "api": "* /api/v1/admin/**"
+          }
+        ]
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/notes/..",
+        "query": "",
+        "headers": {
+          "x-sealcomms-client": "web",
+          "x-sealcomms-route": "POST /bff/notes/..",
+          "x-sealcomms-route-signature": "3Zf7WwV/nMlLNl+A/fayh4BpFS+4KPd1vfWVH44hteE="
+        }
+      },
+      "expect": {
+        "error": "route_not_allowed"
+      }
+    },
+    {
+      "name": "bff_allowlist_capture_encoded_dotdot",
+      "kind": "open_request",
+      "binding_hex": "3f272852ef96e12abb3857783ae704158c6f71c2c5aee262a699867623574f4d",
+      "payload": "G5vQQt8hN3YiI4SNU7szSlYKDbb9aHfRtVx0rNCMDASkBdRcPchr15eBOf2/NsGiJSupTLp4MmZmaAgJBUhx6OY87ektFdP4RlUW3RwthE5yP8W+MFe6lsbsp66MzdVsIBXftReq1fUqLKHVAboA+yf+46gTTJ3XCVrA3SeQgB/QBC4+WtosAf5KeZ7+H/6VxAI=",
+      "now": 1795955696,
+      "bff_secrets": {
+        "web": "web-bff-secret-0123456789abcdef-0123456789",
+        "admin": "admin-bff-secret-fedcba9876543210-98765432"
+      },
+      "bff_routes": {
+        "web": [
+          {
+            "browser": "POST /bff/notes/{id}",
+            "api": "PUT /api/v1/notes/{id}"
+          },
+          {
+            "browser": "GET /bff/notes",
+            "api": "GET /api/v1/notes"
+          }
+        ],
+        "admin": [
+          {
+            "browser": "* /admin/**",
+            "api": "* /api/v1/admin/**"
+          }
+        ]
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/notes/%2E%2E",
+        "query": "",
+        "headers": {
+          "x-sealcomms-client": "web",
+          "x-sealcomms-route": "POST /bff/notes/%2E%2E",
+          "x-sealcomms-route-signature": "XRs0HIATY3boABFKzI8kRl60hBCNoWuIVIgp/u56jtE="
+        }
+      },
+      "expect": {
+        "error": "route_not_allowed"
+      }
+    },
+    {
+      "name": "bff_allowlist_capture_encoded_slash",
+      "kind": "open_request",
+      "binding_hex": "3f272852ef96e12abb3857783ae704158c6f71c2c5aee262a699867623574f4d",
+      "payload": "/rD55hcK4gPH6tNACnmu4Vz05A9JJJ19i3y5HEGV+kJndqYWcgyn4rPiHtWw3vpZrkaz08ml19RdnPthjS3qNjo77aHn+v9wIi2sQnMkrSgubKNyQwJ3ANJj/5RW1EGh1mM5AiMkqs8vFlJQy8lahvxdwxy9jJSSBYGLFB84E4hXF6R8OkxRnrc59ht9iNptTA==",
+      "now": 1795955696,
+      "bff_secrets": {
+        "web": "web-bff-secret-0123456789abcdef-0123456789",
+        "admin": "admin-bff-secret-fedcba9876543210-98765432"
+      },
+      "bff_routes": {
+        "web": [
+          {
+            "browser": "POST /bff/notes/{id}",
+            "api": "PUT /api/v1/notes/{id}"
+          },
+          {
+            "browser": "GET /bff/notes",
+            "api": "GET /api/v1/notes"
+          }
+        ],
+        "admin": [
+          {
+            "browser": "* /admin/**",
+            "api": "* /api/v1/admin/**"
+          }
+        ]
+      },
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/notes/7%2f8",
+        "query": "",
+        "headers": {
+          "x-sealcomms-client": "web",
+          "x-sealcomms-route": "POST /bff/notes/7%2f8",
+          "x-sealcomms-route-signature": "0ytaQVwSvWna8unryHzGW8X1TUdkN6UE4byxVsYDZ5g="
         }
       },
       "expect": {
@@ -2673,6 +2800,99 @@
       }
     },
     {
+      "name": "request_query_name_with_dot",
+      "kind": "open_request",
+      "binding_hex": "3f272852ef96e12abb3857783ae704158c6f71c2c5aee262a699867623574f4d",
+      "payload": "wyFrek36mnVZrWVZN6lKp9RzXzt3gNt4SRFhtAb9nwA1jnIkWkKZz4kjB3+HxDXAmmw3csNC51fyZHrULgg1q06r34q6sUJHytHuCGWhRdFjo1WHsrvBn8ke0mxg7ium+tE4Fi+DUvJuSi+To4BYdIgHZqgRm22GKFmxO5xz1becRxy2KZkOEWSelvqOs5OKqHc=",
+      "now": 1795955696,
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/notes",
+        "query": "a.b=1"
+      },
+      "expect": {
+        "error": "invalid_query"
+      }
+    },
+    {
+      "name": "request_path_too_long",
+      "kind": "open_request",
+      "binding_hex": "3f272852ef96e12abb3857783ae704158c6f71c2c5aee262a699867623574f4d",
+      "payload": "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",
+      "now": 1795955696,
+      "request": {
+        "method": "GET",
+        "path": "/api/v1/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "query": ""
+      },
+      "expect": {
+        "error": "route_too_long"
+      }
+    },
+    {
+      "name": "cover_identical",
+      "kind": "exclusions_cover",
+      "excluded": [
+        "/api/v1/public/**"
+      ],
+      "published": [
+        "/api/v1/public/**"
+      ],
+      "expect": {
+        "covered": true
+      }
+    },
+    {
+      "name": "cover_literal_inside_glob",
+      "kind": "exclusions_cover",
+      "excluded": [
+        "/api/v1/public/**"
+      ],
+      "published": [
+        "/api/v1/public/links"
+      ],
+      "expect": {
+        "covered": true
+      }
+    },
+    {
+      "name": "cover_wider_published",
+      "kind": "exclusions_cover",
+      "excluded": [
+        "/api/v1/public/links"
+      ],
+      "published": [
+        "/api/v1/public/**"
+      ],
+      "expect": {
+        "covered": false
+      }
+    },
+    {
+      "name": "cover_name_patterns_ignored",
+      "kind": "exclusions_cover",
+      "excluded": [
+        "public.*"
+      ],
+      "published": [
+        "/api/v1/public/links"
+      ],
+      "expect": {
+        "covered": false
+      }
+    },
+    {
+      "name": "cover_empty_published",
+      "kind": "exclusions_cover",
+      "excluded": [
+        "/api/v1/public/**"
+      ],
+      "published": [],
+      "expect": {
+        "covered": true
+      }
+    },
+    {
       "name": "plain_allowed_both_lists",
       "kind": "plain_allowed",
       "published": [
@@ -2827,6 +3047,37 @@
       "kind": "open_request",
       "binding_hex": "3f272852ef96e12abb3857783ae704158c6f71c2c5aee262a699867623574f4d",
       "payload": "yBtDbbfRWBh/9y4P4kiq9WGvmPK5kNk9tSmQrl8DsRFBYm3FAiGylE3/r09vK6dT/dt3zcWb81FycmpBJQ8d2T0NMfEmvQGk9cDkiMAvfImrlgFU9l5M7zSz06OK3OUJPBwRCcG4Wc2FEdPrYNzJmuXBC+OCBzmwYYUtXRlBwXXhjPGzdxpTPLchfdLC9ts=",
+      "now": 1795955696,
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/notes",
+        "query": ""
+      },
+      "expect": {
+        "error": "invalid_payload"
+      }
+    },
+    {
+      "name": "json_depth_500_ok",
+      "kind": "open_request",
+      "binding_hex": "3f272852ef96e12abb3857783ae704158c6f71c2c5aee262a699867623574f4d",
+      "payload": "ku8qO0AX/hRSF9vAuRdC7mx2DTmHnl55RZLCzBhz8H3rUMg5x6700uhABGggALRLvqvAMrnZ3la5JwWYeGM2XjkLgow5NbLg7dQ0f45eec/QBNhVvqd9vO+53JtRugmp5a6JN3HmBgGAs6Z6f5y8FQflWKKslb57Bd0rcHCg66k4T3kKDfyH8lz58lAvAiMLguodkxqHDIq70hLmI0BiTl8l0IELKeeNJwhEuNQhVswNk8BAK8jcQXWSz+JiuhHpmiBOiOkOde6Pqwz9LTuOiGMahrBq2RT2mhPtXCmr1kP1xw8ZWAlkzE91AwuzMgcDczHSswKMq7tGZvJNPO4JSDA/hrdA6FzbFnwnuZ9+Iy5VWrYWvsZ/FHd3RHEb7IB6iiOBXLs4iMOuZXB3g6f1vlBxFy+y/EUH2ilJKT5OD/yYanxtboJu8hLDwpaGobcVy6k6qoqiZTqYWv6SlNPQc8FMldTN7rA5uqIqy10JkFQinWrsoFWp6859lgOahBMBAteHESnYQ5dJTJ5T1IJq7ZMFqCN/QFJKkz8oV0X0xYG6Z+IghqsfHg5zWgFIwv0FJVkHrGKJ48swxUfr4zi5bTVAg9M1W09NDaRHYH3cQTyl/tzB6B0r+YYuoQpGs72/l5TbZxogMa4sd9lDipohZsYolADX/gR0AJzMYpoS0EckcRiIwlv9uYHB20KdHfBKLDCdWJ1MI0DI8XMvexIR2oyDpOc6lytoWchOc1srTdVsOWiJaYRogHuNSDvAPP00K6+AyKAczTQnNnNCT66s9ccFtZhvS/SwytOJLnAqAXK0Kl7Kutjok+78UeVSGpQ3aBuKXlZP653xVtFydSZItEdedLs5BmpUSp0ev8tR5tQbbfzn+oKH3weLWOk3v2nlQ4Ta4XhJSvPvBgBwmAaWgOdLsGSeoFvZ59EyqoQrasOclt8bavwTJXV02opm8c1axDMCneehax5g4+8fRXFOuWRpL5eWf0FqV03ZoIgDoPzBR2oJCvPUGLKf0JQ07sJ/fgxVk5elfkVaXujydawZfFO38gJLEbSZeJV6/fLw9uPKGcdEFsAPuGHqwr6RUmV5xe6X8ldWqM03bF1A+/lJonmpmgHdG6uFe7m8nnZOGGcebr7TkOHMaSeYSqbQAum8mby7JdnNKAOd70dbtWfG6G+KsElWHDMZbuUB3NiVP1k3hgwH8amW/q4uBWMZi/pdPGY5yIL5m7cXcObkTNFAWDBYt1NypPbIu8o7nv+Pv0g4kH/LoZAG88Mukx00MnYoe9Eqe43xBaQlqhOEVtS+81pdfp52JRb4WT1J58mAzJNDF1tM1ycQNbDtbf6vQwut6EomsYio3Wx/RqrHFTIeJGnqEYx5M43kUtyOVR6jsIIbuTAUFzskmJl30UGlrDBal4sArCxRBYAGmQgsiRlwVb2l9WnYLhc2rqjqFYNoZ1/1aeJa5WrKX2jYIjtQDTcZO4NoZKcAiIB4e6/HrTGfy3zFz5roj+F3IfaPgmbo8sk=",
+      "now": 1795955696,
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/notes",
+        "query": ""
+      },
+      "expect": {
+        "ok": true,
+        "minute": "29932594"
+      }
+    },
+    {
+      "name": "json_depth_501",
+      "kind": "open_request",
+      "binding_hex": "3f272852ef96e12abb3857783ae704158c6f71c2c5aee262a699867623574f4d",
+      "payload": "gN2oFgpVjBq63o+IjGK1qFT4dREWQwYTYc0SYEKBAjYmk47U/3OKi6CILfPnWDvV3JzBWfgS5Pe0wTutfnz+abcN+g4RdiBLuL5kIS4Gk9pQNBQodcErS41h5UTqE09R42nb/oGLKJf5yAbG4inDDM/TIM5MS4C4sye+wXlyYxo65HKIaVEdhi+EJ6zD4ZTBtx5vgrBWGgLlORB6kkvYsjkHD1j/zJym4wcNmSxd+hWsgSfTXmkky3xwPqYl38f3gvSaE+WOt6Q4f2FkItIO2/MbkSRybMph6VXgJVnO/ZBf/6MVUJ8ePfxTGexFDLcMApOYrjAcFoqWLZdhA/Iw2gYoNpt8RFiKdHTyUS6lETEA0JTsSLPImjVtjawct3WUqAcTrVANPS5kDXDw75MliqdvqdDxOBd9YeMrFpyHXfN5krnmpZ7Wtc2k4+NjdcbX4Li/aZLUN9ZSVDfNeZAxAa5ptlrtsXBzdBeJZSmcyA+5JEXoj4Bru38aCZ0XlthbpYxQ5yaQVa5+UEy2BJzx+J9OqJmCStCYC6PGnovsI5uNz0Pn2fRzWKpP9GAdU9SQRRfcO6XYHMJC8CgYkdQID0b2+5h8ZbNoUkeaKzlxjGS5IToneL0HfIIKbmWMV59q8Ujv0jonUaYUob0UiZm+G2+kQuQTzNo8zxkWlQUXkO1njKxxVDr2W70RHaqfjUSCNR4F+XQ09J89u3S4Jjc++YKlm8+FNMxTDHKldl5xfd3TSobWw15vHBB1jS6ttWguBXO8yS4B4hLUPtYb0jOQ1123Tw04zqZU+dzQa0OJgDshyp+4S7f452v/zThAx2gAVMw94yLPTUok4kDGRzCt7jVB/zJkzuewGoK6nTugq3Y83INVh7a/vnGo1uEuGRVAtrk0xlcx8uxGYKTbqfN3KvB5crhxFtlr3MTl3V1YrfPq2pkCHi9HxIhbKB3gioIqGlTVtGjhhnAgOHK3d6mYSsRUvqBzS89rZv/mzr+JhmhyBq2G/a6E1Td6BCTT3gW3bEWX0tzbPxoMR5bAMK9lU4WL0T+3EcWObI7IvXfFIpe++msucTMNJrd/pqPLbPg9iYBx7D5ElGLxgtYU3dXiXCANWrWV+ECZwL6juzLzUAfBKV+fBGqLRH826zZtu+AKqpq4g5QQaOK9d+RwbMkvFAONunQwCO7EsxYk9fNaWQT6maBOv7IBkQoLR2inw9Dy713FmEJBWHoz407M4hDKWTG/qvU1JrhQFVBtQ2gQn6nKUFY1YVFemjDOpcz31bsRvjZwAZnw6frv8uHaS6Ssh2HZI6Exa09pEYDNVqpCc/a3SEHpwW3lQLflRJi0MskDP1gf6a9lPVoxGrkb/1VjspKb60PT9SeLj8TvI7QdxurD3PCRceXPTpE6VB4VEy7stQ+te5toFeRCyh1TTCSoffGjhov7iQp0f4hLBfhIfrEOh5CMB56v2o640cE+PkFINNnFo3MKdBv99THdpUKLxZ9ycDoKog3Q8tpIpcH9/OT2Tg==",
       "now": 1795955696,
       "request": {
         "method": "POST",

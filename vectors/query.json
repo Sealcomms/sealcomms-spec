@@ -124,6 +124,80 @@
       ]
     }
   ],
+  "names": [
+    {
+      "query": "page=2&sort=-created_at",
+      "valid": true
+    },
+    {
+      "query": "filter%5Bstatus%5D=open",
+      "valid": true
+    },
+    {
+      "query": "filter[status]=open&tags[]=a&tags[]=b",
+      "valid": true
+    },
+    {
+      "query": "a[b][c]=1&a[]=2",
+      "valid": true
+    },
+    {
+      "query": "debug",
+      "valid": true
+    },
+    {
+      "query": "user_id=1",
+      "valid": true
+    },
+    {
+      "query": "a.b=1",
+      "valid": false
+    },
+    {
+      "query": "a%2Eb=1",
+      "valid": false
+    },
+    {
+      "query": "a+b=1",
+      "valid": false
+    },
+    {
+      "query": "a%20b=1",
+      "valid": false
+    },
+    {
+      "query": "a[b=1",
+      "valid": false
+    },
+    {
+      "query": "a]=1",
+      "valid": false
+    },
+    {
+      "query": "a[b]c=1",
+      "valid": false
+    },
+    {
+      "query": "a[b][=1",
+      "valid": false
+    },
+    {
+      "query": "[a]=1",
+      "valid": false
+    },
+    {
+      "query": "=1",
+      "valid": false
+    },
+    {
+      "query": "a[x.y]=1",
+      "valid": false
+    },
+    {
+      "query": "a%00=1",
+      "valid": false
+    }
+  ],
   "paths": [
     {
       "path": "/",

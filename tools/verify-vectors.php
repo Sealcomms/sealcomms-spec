@@ -235,7 +235,7 @@ function strictJson(string $text): mixed
         throw new ProtocolError('json');
     }
     try {
-        $value = json_decode($text, true, 512, JSON_THROW_ON_ERROR);
+        $value = json_decode($text, true, 1024, JSON_THROW_ON_ERROR);
     } catch (JsonException) {
         throw new ProtocolError('json');
     }
@@ -267,10 +267,13 @@ function scanString(string $t, int &$i): string
     return json_decode(substr($t, $start, $i - $start));
 }
 
-function scanValue(string $t, int &$i): void
+function scanValue(string $t, int &$i, int $depth = 1): void
 {
     skipWs($t, $i);
     $c = $t[$i];
+    if (($c === '{' || $c === '[') && $depth > 500) {
+        throw new ProtocolError('json');
+    }
     if ($c === '{') {
         $i++;
         $keys = [];
@@ -289,7 +292,7 @@ function scanValue(string $t, int &$i): void
             $keys[$k] = true;
             skipWs($t, $i);
             $i++; // ':'
-            scanValue($t, $i);
+            scanValue($t, $i, $depth + 1);
             skipWs($t, $i);
             if ($t[$i++] === '}') {
                 return;
@@ -305,7 +308,7 @@ function scanValue(string $t, int &$i): void
             return;
         }
         while (true) {
-            scanValue($t, $i);
+            scanValue($t, $i, $depth + 1);
             skipWs($t, $i);
             if ($t[$i++] === ']') {
                 return;
@@ -436,12 +439,17 @@ function verifyRoute(array $secrets, ?string $client, string $route, string $met
 function openRequest(array $c): array
 {
     $binding = hex2bin($c['binding_hex']);
+    routeLimits('path', normalizePath($c['request']['path']));
     $opened = openRequestPayload($binding, $c['payload'], $c['now'], $c['skew_probe_minutes'] ?? 10);
     $e = $opened['envelope'];
     $req = $c['request'];
     $method = $req['method'];
     $path = $req['path'];
     $headers = $req['headers'] ?? [];
+    routeLimits('path', normalizePath($path));
+    if (isset($headers['x-sealcomms-route'])) {
+        routeLimits('path', normalizePath(explode(' ', $headers['x-sealcomms-route'], 2)[1] ?? ''));
+    }
 
     if (($c['require_route_signature'] ?? false) && !isset($headers['x-sealcomms-route'])) {
         throw new ProtocolError('route_signature_required');
@@ -472,6 +480,9 @@ function openRequest(array $c): array
         }
     }
 
+    if (!queryNamesValid($req['query'])) {
+        throw new ProtocolError('invalid_query');
+    }
     if (strtoupper($e['method']) !== strtoupper($method)
         || normalizePath($e['path']) !== normalizePath($path)
         || normalizeQuery($e['query']) !== normalizeQuery($req['query'])) {
@@ -482,26 +493,59 @@ function openRequest(array $c): array
 }
 
 // Route patterns (4.6): returns captures, or null when there is no match; throws on an invalid pattern.
+const MAX_PATH_BYTES = 2048;
+const MAX_NAME_BYTES = 256;
+const MAX_SEGMENTS = 64;
+
+function splitSubject(string $type, string $subject): array
+{
+    return $type === 'path' ? ($subject === '/' ? [] : explode('/', substr($subject, 1))) : explode('.', $subject);
+}
+
+function routeLimits(string $type, string $subject): void
+{
+    $max = $type === 'path' ? MAX_PATH_BYTES : MAX_NAME_BYTES;
+    if (strlen($subject) > $max || count(splitSubject($type, $subject)) > MAX_SEGMENTS) {
+        throw new ProtocolError('route_too_long');
+    }
+}
+
 function patternSegments(string $pattern): array
 {
-    if ($pattern === '') {
-        throw new InvalidArgumentException('empty');
+    if ($pattern === '' || preg_match('/[\x00-\x1f\x7f]/', $pattern)) {
+        throw new InvalidArgumentException('empty or control');
     }
     $isPath = $pattern[0] === '/';
-    $segments = $isPath ? ($pattern === '/' ? [] : explode('/', substr($pattern, 1))) : explode('.', $pattern);
+    try {
+        routeLimits($isPath ? 'path' : 'name', $pattern);
+    } catch (ProtocolError) {
+        throw new InvalidArgumentException('too long');
+    }
+    $segments = splitSubject($isPath ? 'path' : 'name', $pattern);
     $names = [];
+    $globs = 0;
     foreach ($segments as $seg) {
         if (preg_match('/^\{([a-z_][a-z0-9_]*)\}$/', $seg, $m)) {
             if (isset($names[$m[1]])) {
                 throw new InvalidArgumentException('duplicate placeholder');
             }
             $names[$m[1]] = true;
-        } elseif ($seg !== '*' && $seg !== '**' && (str_contains($seg, '*') || str_contains($seg, '{') || str_contains($seg, '}'))) {
+        } elseif ($seg === '**') {
+            $globs++;
+        } elseif ($seg !== '*' && (str_contains($seg, '*') || str_contains($seg, '{') || str_contains($seg, '}'))) {
             throw new InvalidArgumentException('segment');
         }
     }
+    if ($globs > 1) {
+        throw new InvalidArgumentException('more than one **');
+    }
 
     return [$isPath, $segments];
+}
+
+function captureValid(string $v): bool
+{
+    return $v !== '' && $v !== '.' && $v !== '..' && !preg_match('/%(2f|5c|2e)|[\x00-\x1f\x7f\\\\]/i', $v);
 }
 
 function matchPattern(string $pattern, string $subjectType, string $subject): ?array
@@ -510,47 +554,44 @@ function matchPattern(string $pattern, string $subjectType, string $subject): ?a
     if ($isPath !== ($subjectType === 'path')) {
         return null;
     }
-    $subs = $isPath ? ($subject === '/' ? [] : explode('/', substr($subject, 1))) : explode('.', $subject);
+    routeLimits($subjectType, $subject);
+    $subs = splitSubject($subjectType, $subject);
+    $glob = array_search('**', $pats, true);
+    if ($glob === false) {
+        return count($pats) === count($subs) ? matchFixed($pats, $subs) : null;
+    }
+    $head = array_slice($pats, 0, $glob);
+    $tail = array_slice($pats, $glob + 1);
+    if (count($subs) < count($head) + count($tail)) {
+        return null;
+    }
+    $a = matchFixed($head, array_slice($subs, 0, count($head)));
+    $b = matchFixed($tail, array_slice($subs, count($subs) - count($tail)));
 
-    return matchSegments($pats, $subs);
+    return $a === null || $b === null ? null : $a + $b;
 }
 
-function matchSegments(array $pats, array $subs): ?array
+// Linear: one pass over equally long segment lists.
+function matchFixed(array $pats, array $subs): ?array
 {
-    if ($pats === []) {
-        return $subs === [] ? [] : null;
-    }
-    $p = $pats[0];
-    if ($p === '**') {
-        for ($k = 0; $k <= count($subs); $k++) {
-            $r = matchSegments(array_slice($pats, 1), array_slice($subs, $k));
-            if ($r !== null) {
-                return $r;
-            }
-        }
-
-        return null;
-    }
-    if ($subs === []) {
-        return null;
-    }
-    $s = $subs[0];
     $captures = [];
-    if ($p === '*') {
-        if ($s === '') {
+    foreach ($pats as $i => $p) {
+        $s = $subs[$i];
+        if ($p === '*') {
+            if ($s === '') {
+                return null;
+            }
+        } elseif (preg_match('/^\{(.+)\}$/', $p, $m)) {
+            if (!captureValid($s)) {
+                return null;
+            }
+            $captures[$m[1]] = $s;
+        } elseif ($p !== $s) {
             return null;
         }
-    } elseif (preg_match('/^\{(.+)\}$/', $p, $m)) {
-        if ($s === '') {
-            return null;
-        }
-        $captures[$m[1]] = $s;
-    } elseif ($p !== $s) {
-        return null;
     }
-    $rest = matchSegments(array_slice($pats, 1), array_slice($subs, 1));
 
-    return $rest === null ? null : $captures + $rest;
+    return $captures;
 }
 
 function routeAllowed(array $entries, string $browserRoute, string $apiMethod, string $apiPath): bool
@@ -579,6 +620,36 @@ function routeAllowed(array $entries, string $browserRoute, string $apiMethod, s
     }
 
     return false;
+}
+
+function exclusionsCovered(array $excluded, array $published): bool
+{
+    $paths = array_values(array_filter($excluded, fn ($p) => $p !== '' && $p[0] === '/'));
+    foreach ($published as $p) {
+        $wild = preg_match('/(^|\/)(\*|\*\*|\{[^}]*\})(\/|$)/', $p);
+        $ok = in_array($p, $paths, true)
+            || (!$wild && array_filter($paths, fn ($e) => matchPattern($e, 'path', $p) !== null) !== []);
+        if (!$ok) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+function queryNamesValid(string $query): bool
+{
+    foreach (explode('&', $query) as $part) {
+        if ($part === '') {
+            continue;
+        }
+        $name = percentDecode(explode('=', $part, 2)[0]);
+        if (!preg_match('/^[^ - .\[\]]+(\[[^ - .\[\]]*\])*$/', $name)) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 function plainAllowed(array $published, array $local, string $path): bool
@@ -1056,6 +1127,9 @@ foreach ($query['cases'] as $c) {
 foreach ($query['paths'] as $c) {
     check("path/{$c['path']}", normalizePath($c['path']) === $c['normalized'], normalizePath($c['path']));
 }
+foreach ($query['names'] as $c) {
+    check("query-name/{$c['query']}", queryNamesValid($c['query']) === $c['valid']);
+}
 foreach ($query['equal'] as $i => $c) {
     check("query/equal-{$i}", (normalizeQuery($c['a']) === normalizeQuery($c['b'])) === $c['equal']);
 }
@@ -1073,6 +1147,51 @@ foreach ($patterns['invalid'] as $i => $p) {
         $invalid = true;
     }
     check("pattern/invalid-{$i}", $invalid, $p);
+}
+
+foreach ($patterns['limits'] as $c) {
+    $r = errorOf(fn () => routeLimits($c['subject_type'], $c['subject']));
+    check("pattern/limit/{$c['name']}", ($r ?? 'ok') === $c['expect'], (string) $r);
+}
+foreach ($patterns['pathological'] as $i => $c) {
+    $t = hrtime(true);
+    $m = matchPattern($c['pattern'], $c['subject_type'], $c['subject']) !== null;
+    check("pattern/pathological-{$i}", $m === $c['match'] && hrtime(true) - $t < 50_000_000);
+}
+foreach ($patterns['captures'] as $i => $c) {
+    check("pattern/capture-{$i}", captureValid($c['value']) === $c['valid'], $c['value']);
+}
+
+// ---- handshake buckets ----
+$hb = load($dir, 'handshake-buckets.json');
+foreach (['v4', 'v6'] as $fam) {
+    foreach ($hb['shares'][$fam] as $bits => $share) {
+        check("buckets/limit/{$fam}/{$bits}", max(1, intdiv($hb['cap'] * $share, 100)) === $hb['limits'][$fam][$bits]);
+    }
+}
+foreach ($hb['cases'] as $c) {
+    $ip = canonicalIp($c['ip']);
+    $raw = inet_pton($ip);
+    $keys = [];
+    $mask = function (string $raw, int $bits): string {
+        $out = '';
+        for ($i = 0; $i < strlen($raw); $i++) {
+            $keep = max(0, min(8, $bits - 8 * $i));
+            $out .= chr(ord($raw[$i]) & ((0xff << (8 - $keep)) & 0xff));
+        }
+
+        return inet_ntop($out);
+    };
+    if (strlen($raw) === 4) {
+        foreach ([32, 24] as $b) {
+            $keys[] = "v4/{$b}:" . $mask($raw, $b);
+        }
+    } else {
+        foreach ([64, 56, 48] as $b) {
+            $keys[] = "v6/{$b}:" . $mask($raw, $b);
+        }
+    }
+    check("buckets/{$c['ip']}", $keys === $c['buckets'], j($keys));
 }
 
 // ---- client IP ----
@@ -1118,6 +1237,9 @@ foreach (load($dir, 'negative.json')['cases'] as $c) {
             $ends = in_array($cur['outcome'], ['secure', 'plain'], true)
                 && ($cur['outcome'] !== $snap['state'] || ($cur['outcome'] === 'secure' && $cur['key_id'] !== $snap['key_id']));
             check($label, $ends === $expect['ends_session']);
+            break;
+        case 'exclusions_cover':
+            check($label, exclusionsCovered($c['excluded'], $c['published']) === $expect['covered']);
             break;
         case 'plain_allowed':
             check($label, plainAllowed($c['published'], $c['local'], $c['path']) === $expect['allowed']);
