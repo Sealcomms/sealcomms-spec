@@ -1,0 +1,18 @@
+{
+    "name": "santosalan/sealcomms-spec",
+    "description": "Protocol specification and test vectors for Sealcomms (sealcomms-v1). Ships the JSON vectors only.",
+    "type": "library",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Alan Santos"
+        }
+    ],
+    "keywords": ["sealcomms", "encryption", "libsodium", "test-vectors", "protocol"],
+    "require": {
+        "php": ">=8.2"
+    },
+    "archive": {
+        "exclude": ["/tools", "/node_modules", "/package.json", "/package-lock.json"]
+    }
+}

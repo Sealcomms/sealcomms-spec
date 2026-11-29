@@ -1,0 +1,33 @@
+{
+  "name": "@santosalan/sealcomms-spec",
+  "version": "1.0.0",
+  "description": "Protocol specification and test vectors for Sealcomms (sealcomms-v1): end-to-end encrypted transport between a browser, an optional BFF and an API.",
+  "license": "MIT",
+  "author": "Alan Santos",
+  "type": "module",
+  "files": [
+    "SPEC.md",
+    "vectors"
+  ],
+  "keywords": [
+    "sealcomms",
+    "encryption",
+    "libsodium",
+    "tweetnacl",
+    "test-vectors",
+    "protocol"
+  ],
+  "scripts": {
+    "vectors": "node tools/generate-vectors.mjs",
+    "vectors:check": "node tools/generate-vectors.mjs --check",
+    "verify:php": "php tools/verify-vectors.php",
+    "test": "node tools/generate-vectors.mjs --check && php tools/verify-vectors.php"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@noble/hashes": "^2.0.1",
+    "tweetnacl": "^1.0.3"
+  }
+}
