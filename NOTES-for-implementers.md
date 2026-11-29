@@ -23,6 +23,7 @@ All packages are written from this specification and the vectors only. Every pac
 - Middleware wrapping the core for Laravel requests, including the input re-normalization of 7.6 through the framework's own string-trimming and empty-to-null middleware with the `password_fields` exceptions.
 - Nonce store on a configured cache store (Redis reference) with `add` / `put` / atomic `take`.
 - Trusted proxies wiring from `SEALCOMMS_TRUSTED_PROXIES`.
+- Options `SEALCOMMS_REQUIRE_ROUTE_SIGNATURE` (default off, `403 route_signature_required`), `SEALCOMMS_SKEW_PROBE_MINUTES` (default 10) and `SEALCOMMS_SIGNING_PREVIOUS_PUBLIC_KEY` (rotation, 13.6).
 - Session binding adapter for Sanctum personal access tokens (binding stored encrypted in a column of the token row) and a contract for other guards.
 - Console commands: generate transport key, generate signing key, check configuration.
 - Incident listener contract bound to Laravel events; the application decides logging, storage and notification.
@@ -35,6 +36,7 @@ Sub-path exports:
 - `@santosalan/sealcomms/client` — browser client: details decision and caching (8.2, 8.3), clock correction, handshake and login (8.4), sealed `fetch` wrapper with carriers (5.5), response checks, retries (8.7), session storage and state checks (8.6), incident reports (8.9), uploads via a Web Worker, segmented downloads.
 - `@santosalan/sealcomms/bff` — Node helpers: nonce extraction, route signing, header building (forwarded host/proto/IP), proxy helpers that forward sealed bodies untouched (section 10).
 - `@santosalan/sealcomms/sw` — the download service worker script of 9.6 plus the page-side controller.
+- The core and client modules MUST also work outside browsers (Node, React Native, Electron) for non-browser clients (8.10): pinned keys and audience come from build-time configuration, and storage goes through a pluggable adapter (e.g. the platform keychain).
 
 ### `@santosalan/sealcomms-nuxt` — Nuxt module (`sealcomms-nuxt`)
 
@@ -66,7 +68,8 @@ interface SessionBinding {
 - Adapters store the binding encrypted at rest and treat a binding that cannot be decrypted as absent.
 - Expired or revoked sessions resolve to `null`.
 - The Sanctum adapter maps `sessionId` to the personal access token id and stores the binding beside the token; the login action obtains the binding from the request attribute set by the middleware and calls `attach`.
-- On the client side the equivalent contract stores `{binding, snapshot}` with the session token (8.6).
+- On the client side the equivalent contract stores `{binding, snapshot}` with the session token (8.6). The snapshot is `{state, key_id}` only; the signing key is not part of it, so signing-key rotation never ends a session (13.6).
+- Browser binding storage modes `auto` (default) / `wrapped` / `plain` (8.6.1): `wrapped` encrypts the binding at rest with a non-extractable AES-GCM key kept in IndexedDB. The binding itself cannot be a non-extractable `CryptoKey` in v1 because WebCrypto has no XSalsa20-Poly1305 or BLAKE2b.
 
 ### 2.3 Nonce store (13.4)
 
@@ -89,7 +92,8 @@ Every failure throws a store exception, which the core maps to `replay_store_una
 
 - `excludedRoutes` / `excluded_routes`: route-name or path globs outside the mechanism; must be identical on client and server.
 - `handshakeRoutes` / `handshake_routes`: routes that consume a handshake (login, password reset, …).
-- Endpoint paths of 5.1–5.4.
+- Endpoint paths of 5.1–5.4 (defaults under `/sealcomms/`, each configurable).
+- Reserved for the v1.1 `media-url` extension: path prefix `/sealcomms/media/`, header prefix `x-sealcomms-media-`, error codes `signed_url_*`. Do not use them in v1 code.
 
 ### 2.6 Host hooks
 

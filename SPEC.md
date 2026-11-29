@@ -1,6 +1,6 @@
 # Sealcomms protocol specification — `sealcomms-v1`
 
-Status: draft 1.0.0 (2026-11-29)
+Status: draft 1.1.0 (2026-11-29)
 
 Sealcomms is an application-layer, end-to-end encrypted transport between a **browser client**, an optional **BFF** (backend-for-frontend) and an **API server**. Request and response contents are sealed in the browser and opened only by the API (and vice versa); proxies, the BFF, logs and browser developer tools see ciphertext.
 
@@ -40,6 +40,8 @@ The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are to be read as descr
 - `now` means the current Unix time in seconds of the party performing the check, as defined per check.
 - HTTP header names are case-insensitive; this document writes them in lowercase.
 - Paths given for endpoints are defaults; every endpoint path is configurable (section 4.1).
+
+Reserved: the extension name `media-url` (signed single-use media URLs, planned for v1.1, section 15), the path prefix `/sealcomms/media/`, the header prefix `x-sealcomms-media-` and the error codes `signed_url_*`. v1 implementations MUST NOT use these names for anything else.
 
 A future incompatible revision will use a new tag (`sealcomms-v2`). Additive, backward-compatible fields MAY be introduced within v1; receivers MUST ignore unknown JSON fields except where this document says otherwise.
 
@@ -109,7 +111,8 @@ Environment variable names are the reference names for adapters; frameworks MAY 
 | `SEALCOMMS_ENABLED` | absent (= ON) | See 4.4. |
 | `SEALCOMMS_TRANSPORT_KEY` | — (required) | Standard base64 of a 32-byte X25519 secret key. Its public key and key id are published in the `secure` state. |
 | `SEALCOMMS_SIGNING_KEY` | — (required in production) | Standard base64 of a 64-byte Ed25519 secret key in libsodium layout `seed[32] || public[32]`. The last 32 bytes MUST equal the public key derived from the seed. |
-| `SEALCOMMS_SIGNING_NEXT_KEY` | empty | Same format. Optional next key for rotation; published in `signing_keys` so clients can pin it before it becomes current. If set, it MUST be valid. |
+| `SEALCOMMS_SIGNING_NEXT_KEY` | empty | Same format. Optional next key for rotation; its public key is published in `signing_keys` so clients can pin it before it becomes current. If set, it MUST be valid. Never used to sign. |
+| `SEALCOMMS_SIGNING_PREVIOUS_PUBLIC_KEY` | empty | Standard base64 of the 32-byte Ed25519 **public** key that was current before the last promotion. Published in `signing_keys` during the rotation transition (13.6). Never used to sign. |
 | `SEALCOMMS_BFF_CLIENTS` | empty | Comma-separated BFF client ids. Each id MUST match `^[a-z0-9][a-z0-9_-]{0,31}$`. Empty means no BFF is configured. |
 | `SEALCOMMS_BFF_SECRET_<ID>` | — | One per client id; `<ID>` is the id upper-cased with `-` replaced by `_`. At least 32 bytes. All secrets MUST be pairwise different. |
 | `SEALCOMMS_NONCE_STORE` | `redis` | Name of the store implementing the nonce-store interface (NOTES-for-implementers). |
@@ -122,12 +125,14 @@ Environment variable names are the reference names for adapters; frameworks MAY 
 | `SEALCOMMS_PRELOGIN_REPORTS_PER_MINUTE` | `5` | Pre-login client incident reports per IP per minute. |
 | `SEALCOMMS_SESSION_REPORTS_PER_MINUTE` | `6` | Session incident reports per session per minute. |
 | `SEALCOMMS_TRUSTED_PROXIES` | empty | Comma-separated IPs/CIDRs allowed to set `x-forwarded-*`. Empty trusts nobody. |
+| `SEALCOMMS_REQUIRE_ROUTE_SIGNATURE` | `false` | When true, every protected request MUST carry a valid BFF route signature; direct API access is refused with `403 route_signature_required` (7.3). Parsed like a boolean; absent, empty or unparseable = `false`. Requires at least one BFF client. |
+| `SEALCOMMS_SKEW_PROBE_MINUTES` | `10` | Range of the clock-skew diagnostic probe (7.2.2), integer 0..60. Values 0 and 1 disable the probe. |
 
 Non-environment configuration (arrays in the adapter's config file):
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `endpoints.details` | `/sealcomms/details` | Details endpoint path (relative to the API mount point). |
+| `endpoints.details` | `/sealcomms/details` | Details endpoint path (relative to the API mount point). All defaults live under `/sealcomms/`; each path is configurable. |
 | `endpoints.handshake` | `/sealcomms/handshake` | Handshake endpoint. |
 | `endpoints.client_incidents` | `/sealcomms/client-incidents` | Pre-login incident reports. |
 | `endpoints.incidents` | `/sealcomms/incidents` | Session incident reports. |
@@ -155,7 +160,8 @@ A BFF without a valid secret MUST NOT forward sealed requests (it answers `503` 
 | Option | Meaning |
 | --- | --- |
 | `apiBase` | Base URL the browser calls (API or BFF). |
-| `pinnedSigningKeys` | Comma-separated standard-base64 Ed25519 public keys (32 bytes each). Entries that do not decode to 32 bytes are ignored. Normally current and next key. |
+| `pinnedSigningKeys` | Comma-separated standard-base64 Ed25519 public keys (32 bytes each). Entries that do not decode to 32 bytes are ignored. Every pinned key is equally trusted; normally current and next (and, during a rotation, previous) key. |
+| `bindingStorage` | `auto` (default), `wrapped` or `plain`; see 8.6.1. |
 | `dev` | Boolean, default `false`. Only in dev mode may a client with no pinned keys accept unsigned handshakes (8.4). |
 | endpoint paths | Same defaults as 4.1, relative to `apiBase`. |
 | `handshakeRoutes`, `excludedRoutes` | Same semantics as on the server; MUST match the server configuration. |
@@ -181,8 +187,8 @@ When `enabled`, the server is **configured** only if all of the following hold; 
 
 1. `SEALCOMMS_TRANSPORT_KEY` decodes to exactly 32 bytes.
 2. `SEALCOMMS_SIGNING_KEY` is valid (4.1), or is empty and the environment is not production.
-3. `SEALCOMMS_SIGNING_NEXT_KEY` is empty or valid.
-4. Every listed BFF client id is valid and has a valid secret; secrets are pairwise distinct.
+3. `SEALCOMMS_SIGNING_NEXT_KEY` is empty or valid; `SEALCOMMS_SIGNING_PREVIOUS_PUBLIC_KEY` is empty or decodes to 32 bytes; current, next and previous are pairwise different.
+4. Every listed BFF client id is valid and has a valid secret; secrets are pairwise distinct. If `SEALCOMMS_REQUIRE_ROUTE_SIGNATURE` is true, at least one BFF client is configured.
 5. The nonce store is reachable by configuration and, when shared storage is required (always in production), is a shared store.
 6. Every numeric parameter is within its range (no silent fallback).
 
@@ -205,7 +211,7 @@ Always `200`, `content-type: application/json`, `cache-control: no-store`, in ev
     "key_id": "<16 hex>",
     "public_key": "<base64 X25519 transport public key>",
     "signing_key_id": "<16 hex of the current signing key>",
-    "signing_keys": ["<base64 current>", "<base64 next>"],
+    "signing_keys": ["<base64 current>", "<base64 next, if set>", "<base64 previous, if set>"],
     "params": {
       "block_size": 65536,
       "segment_size": 4194304,
@@ -221,6 +227,7 @@ Always `200`, `content-type: application/json`, `cache-control: no-store`, in ev
 
 - `state` is one of `secure` (enabled and configured), `plain` (disabled), `misconfigured` (enabled, not configured).
 - `key_id`, `public_key`, `signing_key_id`, `signing_keys` and `params` are present only in `secure`.
+- `signing_keys` lists the current key first, then the next and the previous key when configured. It is informational: clients trust only their pinned keys, never this list.
 - `statement` is present whenever a valid current signing key is configured, in all three states. Without a signing key (only possible outside production) it is absent.
 - `server_time` is informational and unsigned.
 
@@ -526,17 +533,19 @@ for delta in [0, -60, +60]:
         env.minute != m                 -> window_expired
         method/path/query not strings   -> invalid_payload
         return env, nonce, m, k
-for offset in -10..+10 minutes, |offset| > 1:      ; diagnostic only
+for offset in -W..+W minutes, |offset| > 1:        ; W = SEALCOMMS_SKEW_PROBE_MINUTES, diagnostic only
     if secretbox_open succeeds with minute_key(binding, MINUTE(now + 60*offset)):
         -> window_expired
 -> invalid_payload
 ```
 
-The diagnostic probe lets clients distinguish clock skew (which they can correct) from tampering; it has no security function. Vectors: `negative.json` kind `open_request`.
+The diagnostic probe lets clients distinguish clock skew (which they can correct) from tampering; it has no security function. It costs at most `2 × (W - 1)` extra secretbox openings per failed request. With `W ≤ 1` the probe is disabled and a payload outside the ±1 window is `invalid_payload`. Vectors: `negative.json` kind `open_request` (field `skew_probe_minutes`, default 10).
 
 ### 7.3 Route binding
 
 Let `(method, path, query)` be the request as received by the API: method, path normalized as in 6.8, and the raw query string.
+
+If `SEALCOMMS_REQUIRE_ROUTE_SIGNATURE` is true and `x-sealcomms-route` is absent → `403 route_signature_required` (incident `route_signature_missing`). This blocks direct API access; excluded routes are not affected.
 
 If `x-sealcomms-route` is present (request came through a BFF):
 
@@ -666,7 +675,7 @@ Input: the details answer, pinned keys, `audience = location.host` (lowercase ho
      3. `signed_at` parses (1) and `|now - signed_at| ≤ 300` s for `plain` and `misconfigured`, `≤ 86400` s for `secure`.
      4. `secure`: `statement.key_id = key_id` and `statement.public_key = public_key`; other states: both empty.
      5. `signature` decodes to 64 bytes and verifies (6.5) under one of the pinned keys.
-     6. `statement.signing_key_id = key_id(signer)`; in `secure` also top-level `signing_key_id = key_id(signer)`. The signing key id used afterwards is always the one **derived from the pinned key that verified**, never a value read from the answer.
+     6. `statement.signing_key_id = key_id(signer)`; in `secure` also top-level `signing_key_id = key_id(signer)`. The signing key id used afterwards is always the one **derived from the pinned key that verified**, never a value read from the answer. Any pinned key is accepted; which one signed is not part of the transport state (8.6).
    - Verified: `secure` → `SECURE`, `plain` → `PLAIN`, `misconfigured` → `UNAVAILABLE` (no incident; the server already raised one). `verified = true`.
 
 Incidents are reported through 5.3 at most once per code per 60 s.
@@ -699,9 +708,9 @@ Vectors: `negative.json` kind `verify_handshake`.
 4. Without pinned keys: accepted as `unverified` only in dev mode, with a warning; otherwise invalid.
 5. Invalid → no login, incident `handshake_signature` (5.3), message `generic`.
 6. Generate `(c_sk, c_pk)`, derive `binding` (6.6), send the handshake route with the JSON-with-handshake carrier. Wipe `c_sk` and `shared`.
-7. On a successful sealed login response: store the binding and the snapshot `{state: "secure", key_id, signing_key_id}` (signing key id from step 3) with the session token, and correct the clock from `server_time`.
+7. On a successful sealed login response: store the binding (8.6.1) and the snapshot `{state: "secure", key_id}` with the session token, and correct the clock from `server_time`.
 
-On `PLAIN`, before a handshake route: with pinned keys, the login is allowed only if the current `PLAIN` state is `verified`; otherwise refuse locally, report `downgrade_attempt`, message `unavailable`. A successful plain login stores the snapshot `{state: "plain", key_id: "", signing_key_id: ""}` and no binding.
+On `PLAIN`, before a handshake route: with pinned keys, the login is allowed only if the current `PLAIN` state is `verified`; otherwise refuse locally, report `downgrade_attempt`, message `unavailable`. A successful plain login stores the snapshot `{state: "plain", key_id: ""}` and no binding.
 
 ### 8.5 Sending requests and reading responses (SECURE)
 
@@ -716,11 +725,32 @@ On `PLAIN`, before a handshake route: with pinned keys, the login is allowed onl
 
 ### 8.6 Session storage and state checks
 
-- The binding key and snapshot are stored in the same storage scope and lifetime as the session token, and removed with it.
+- The binding key (8.6.1) and snapshot are stored in the same storage scope and lifetime as the session token, and removed with it.
 - A stored record the client does not recognize (old format, unparsable) MUST end the session.
-- On every details answer that is **verified** (or dev-mode accepted), compare with the snapshot: state differs, or (in `secure`) `key_id` or `signing_key_id` differs → end the session with message `state_changed`.
+- On every details answer that is **verified** (or dev-mode accepted), compare with the snapshot. A **state change** is exactly: `secure` ↔ `plain`, or (in `secure`) a different transport `key_id`. A state change ends the session with message `state_changed`. Vectors: `negative.json` kind `state_change`.
+- A change of signing key alone (another pinned key signed, or the server promoted its next key) is **not** a state change and never ends a session. A verified `misconfigured` answer is not a state change either: the client is `UNAVAILABLE` and keeps the session.
 - An unverifiable answer never ends the session: the client becomes `UNAVAILABLE` and keeps the session.
-- Ending a session clears binding, snapshot and token, unregisters the download service worker, and navigates to the login.
+- Ending a session clears binding, snapshot and token (including the wrapping key record of 8.6.1), unregisters the download service worker, and navigates to the login.
+
+#### 8.6.1 Binding key storage in the browser
+
+What WebCrypto can and cannot do here:
+
+- WebCrypto (Secure Curves) supports X25519 and Ed25519 in current major browsers, and AES-GCM, HKDF and HMAC-SHA256 everywhere. It does **not** support XSalsa20-Poly1305, BLAKE2b or keyed BLAKE2b derivation.
+- Every v1 use of the binding key (minute keys via keyed BLAKE2b, then secretbox) therefore needs the binding key's raw bytes in JavaScript. A binding key that is a non-extractable `CryptoKey` cannot be used by the v1 constructions, and making it so would require replacing the primitives (e.g. AES-GCM with HKDF-SHA256), which breaks libsodium compatibility. v1 does not do that: the protocol math is unchanged and libsodium-compatible in every storage mode.
+
+The hardening that is possible is **wrapping at rest**:
+
+| Mode | Behaviour |
+| --- | --- |
+| `wrapped` | On the first session the client generates a non-extractable AES-256-GCM `CryptoKey` (`generateKey({name: "AES-GCM", length: 256}, false, ["encrypt", "decrypt"])`) and stores the key object in IndexedDB (database `sealcomms`, object store `keys`, record `binding-wrap`). The binding key is stored as `{v: "sealcomms-v1", iv: base64(12 random bytes), ct: base64(AES-GCM(binding, iv, additionalData = ASCII("sealcomms-v1/binding-wrap")))}` in the same scope as the token. It is unwrapped into memory when the page starts and wiped from memory when the session ends. |
+| `plain` | The binding key is stored as base64 beside the token (the v1.0 behaviour). |
+| `auto` (default) | `wrapped` when `isSecureContext`, `crypto.subtle` and IndexedDB are available and the wrapping key can be created/read; otherwise `plain`. |
+
+- `wrapped` protects against reading the stored binding from a copy of browser storage (storage dumps, disk forensics, sync or backup of local storage, a script that can read storage but not run in the page later). It does **not** protect against code running in the page, which can call `decrypt` through the key handle or read the unwrapped key from memory (section 2.3).
+- If the wrapping key is missing or unwrapping fails, the stored binding is unusable: the client ends the session (`session_ended`), it never falls back to treating the ciphertext as a key.
+- The wrapping key is per browser profile and origin; it MAY be kept across sessions, and MUST be deleted when the user logs out explicitly.
+- This mode is local to the client and has no effect on the wire; there are no vectors for it.
 
 ### 8.7 Retries
 
@@ -758,6 +788,15 @@ Clients show at most one notice every 3 s. Libraries expose these keys; the host
 | `response_invalid`, `rid_mismatch`, `response_window`, `file_invalid` | 5.4 | Response or file the client could not trust |
 
 Reports carry the route path only (no query, no contents) and are best effort.
+
+### 8.10 Non-browser clients
+
+Mobile apps, CLIs and server-to-server clients follow the same rules as the browser client (details decision, handshake verification, envelopes, retries, state changes), with these differences:
+
+- **Pinned keys come from the application's configuration, embedded at build time** (for example a constant compiled into the app or a configuration file shipped with the binary). They are never fetched from the server at run time, and never taken from `signing_keys`. Rotating keys requires shipping a build that pins the next key before it is promoted (13.6).
+- `audience` is the configured public `host[:port]` of the endpoint the client calls (the same value a browser would see as `location.host`), not a value derived from responses.
+- A non-browser client calls the API directly, without route headers; it therefore cannot be used against a server with `SEALCOMMS_REQUIRE_ROUTE_SIGNATURE = true` unless it goes through a BFF.
+- The binding key is stored with the same protection as the session token (for example the platform keychain); dev mode MUST be unavailable in release builds.
 
 ---
 
@@ -895,6 +934,7 @@ Normative for interoperability between `sealcomms-js` components only; the API i
 | `window_expired` | 400 | Minute outside the ±1 window, or envelope minute ≠ key minute | `window_expired` |
 | `route_mismatch` | 400 | Method, path or query differ from the request | `route_mismatch` |
 | `route_signature` | 400 | BFF route headers present but client unknown/missing or signature invalid | `route_signature_invalid` |
+| `route_signature_required` | 403 | `SEALCOMMS_REQUIRE_ROUTE_SIGNATURE` is on and the request has no route headers (direct API access) | `route_signature_missing` |
 | `replayed` | 409 | Nonce already used in this scope | `replayed` |
 | `replay_store_unavailable` | 503 | Nonce store error (fail closed) | `replay_store_unavailable` (state) |
 | `misconfigured` | 503 | Enabled but not configured (4.5) | `misconfigured` (state) |
@@ -957,6 +997,7 @@ The context MUST NOT contain keys, tokens, nonces, payloads, decrypted bodies, f
 | `misconfigured` | critical | yes | 4.5 |
 | `replay_store_unavailable` | critical | yes | Nonce store errors; cleared on the next successful nonce registration |
 | `route_signature_invalid` | high | no | `route_signature` |
+| `route_signature_missing` | high | no | `route_signature_required` |
 | `replayed` | high | no | `replayed` |
 | `handshake_invalid` | high | no | `handshake_invalid`, `handshake_expired` |
 | `handshake_rate_limited` | high | no | `rate_limited` on the handshake endpoint |
@@ -1012,9 +1053,21 @@ The client IP used for rate limits and incidents follows the same trust rule.
 ### 13.5 Secrets
 
 - Keys and secrets are generated per environment, kept outside version control, and never logged.
-- Rotation of the signing key: publish the new key as `SEALCOMMS_SIGNING_NEXT_KEY`, deploy clients that pin both, then promote it to current. Promotion changes `signing_key_id` and ends existing sessions (8.6).
-- Rotation of the transport key changes `key_id` and ends existing sessions.
+- Rotation of the transport key changes `key_id`; this is a state change and ends existing sessions (8.6).
 - Rotation of a BFF secret is done for one client at a time.
+
+### 13.6 Signing key rotation
+
+Rotating the signing key never ends sessions: clients accept any pinned key, and the signing key is not part of the transport state.
+
+| Phase | Server configuration | Clients pin | Effect |
+| --- | --- | --- | --- |
+| 0. Steady | current = A | A | — |
+| 1. Announce | current = A, next = B | A, B (new client build) | Server still signs with A. Old clients (A) and new clients (A, B) both verify. |
+| 2. Promote | current = B, previous = A (public) | A, B | Server signs with B. Clients pinning B verify; `signing_key_id` changes; sessions continue. Clients that pin only A now refuse new handshakes and statements (they become `UNAVAILABLE` and cannot log in) until updated — phase 1 must last until all clients pin B. |
+| 3. Retire | current = B | B (next client build) | A is removed from configuration and, later, from client pins. |
+
+Both keys are valid for verification throughout phases 1–2 because clients pin both; only the current key signs. If A is believed compromised, skip the waiting time of phase 1 and remove A from client pins as soon as possible: a compromised pinned key can sign a forged plain statement or handshake until it is unpinned.
 
 ---
 
@@ -1027,10 +1080,11 @@ The client IP used for rate limits and incidents follows the same trust rule.
 - **Clear error bodies are unauthenticated.** A BFF or proxy can forge them; the worst outcome is denial of service (e.g. a forged `missing_key` ends a session). Clients MUST NOT act on a clear body other than as described in 8.7–8.8, and MUST NOT accept clear non-error bodies.
 - **Statement replay.** A captured `plain` statement is accepted for at most 5 minutes; a captured `secure` statement for 24 hours, which is harmless because the handshake is separately signed and fresh. Monotonic clock correction prevents an old `secure` statement from moving the clock backwards.
 - **BFF compromise.** A compromised BFF cannot read or alter contents, but can drop, delay or misroute within one minute. A replay through it is stopped by the nonce store. One secret per BFF limits a leak to that client's identity.
-- **Direct API access.** Requests without route headers are checked against the API's own method and path; the BFF signature is required only when route headers are present (see open question Q1).
+- **Direct API access.** By default, requests without route headers are checked against the API's own method and path, and the BFF signature is required only when route headers are present. Deployments that serve browsers only through BFFs SHOULD set `SEALCOMMS_REQUIRE_ROUTE_SIGNATURE = true`.
 - **Nonce and prefix reuse** under the same key breaks XSalsa20-Poly1305. Always use a CSPRNG (`nacl.randomBytes`, `random_bytes`); never derive nonces from counters or time.
 - **Constant-time comparisons** for MACs (`hash_equals`, `timingSafeEqual`). Ed25519 and secretbox verification are constant-time in the reference libraries.
-- **Diagnostic window probing** costs up to 18 extra secretbox openings per failed request; rate limiting of the host and the incident thresholds bound the abuse (see Q4).
+- **Diagnostic window probing** costs up to `2 × (W - 1)` extra secretbox openings per failed request (18 with the default `W = 10`); host rate limiting and the incident thresholds bound the abuse, and `SEALCOMMS_SKEW_PROBE_MINUTES` can reduce or disable it.
+- **Binding key at rest.** Wrapping (8.6.1) protects stored copies only; the key is in page memory while a session is active.
 - **Memory hygiene.** Wipe ephemeral secrets, shared secrets and file keys after use where the platform allows it (best effort in JavaScript).
 - **Logging.** Never log keys, tokens, nonces, payloads, decrypted content, handshake ids or proof headers, at any layer.
 - **Metadata** (paths, queries, sizes, timing, status codes) remains visible to intermediaries.
@@ -1061,22 +1115,20 @@ Where the reference behaviour had an ambiguity or a wart, v1 chooses the followi
 18. **Unsigned handshakes are accepted only in explicit client dev mode** — matches "no pins means development" without letting a production build silently skip verification.
 19. **Sealed JSON responses carry `cache-control: no-store`** — previously only downloads and details did.
 20. **Header names use the `x-sealcomms-` prefix; proof and descriptor headers are separate (`-proof`, `-envelope`)** — one header name meaning both request proof and response descriptor was confusing.
-21. **Signed single-use URLs for media streaming are out of scope of v1** — they rely on TLS only and on web-server specifics; see Q2.
+21. **Signed single-use URLs for media streaming are not part of the v1 core; they are planned as the optional extension `media-url` in v1.1, whose names are reserved (section 1)** — they rely on TLS only and on web-server specifics, so they get their own document.
 22. **A BFF without a valid secret refuses sealed requests with `503 misconfigured`** — silently forwarding unsigned requests turns a configuration fault into confusing `route_mismatch` errors.
+23. **Optional mandatory route signature (`SEALCOMMS_REQUIRE_ROUTE_SIGNATURE`, default off; `403 route_signature_required`, incident `route_signature_missing`)** — lets BFF-only deployments block direct API access without breaking direct clients elsewhere.
+24. **Signing key rotation does not end sessions; the snapshot holds only `state` and `key_id`; the server publishes current, next and previous public keys** — rotating an identity key is routine maintenance, not a change of the transport state (13.6).
+25. **The clock-skew probe is kept and configurable (`SEALCOMMS_SKEW_PROBE_MINUTES`, default 10)** — useful for clock correction, with a bounded and tunable cost.
+26. **The browser wraps the binding key at rest with a non-extractable AES-GCM key in IndexedDB when available (`bindingStorage: auto`), falling back to plain storage** — WebCrypto has no XSalsa20-Poly1305 or BLAKE2b, so the binding key itself cannot be non-extractable without abandoning libsodium compatibility; wrapping is the hardening that keeps the protocol unchanged (8.6.1).
+27. **Non-browser clients take pinned keys from build-time application configuration** — there is no secure run-time source for trust anchors (8.10).
+28. **Default endpoint paths live under `/sealcomms/`, each configurable** — one predictable namespace, independent of the host's auth routes.
 
 ---
 
 ## 16. Open questions
 
-Product decisions not taken by this draft:
-
-- **Q1** Should a deployment be able to *require* a BFF route signature on every sealed request (rejecting direct API access) when it only serves browsers through BFFs?
-- **Q2** Should an optional extension define single-use signed URLs for audio/video streaming and very large inline previews (TLS-only content, byte ranges)?
-- **Q3** Should promoting the next signing key end existing sessions (current rule, via `signing_key_id` in the snapshot), or only a transport-key change?
-- **Q4** Keep the ±10-minute diagnostic probe for `window_expired`, make it configurable, or drop it in favour of a plain error with `server_time`?
-- **Q5** Browser storage of the binding key: same storage as the token (current rule) or a non-extractable WebCrypto/IndexedDB scheme, which would change the derivation API?
-- **Q6** Distribution of pinned keys to non-browser clients (mobile, CLI) and whether they use the same details/handshake rules.
-- **Q7** Default endpoint paths (`/sealcomms/...`) versus placing them under the host's auth prefix.
+None at this revision.
 
 ---
 
@@ -1096,7 +1148,7 @@ All vectors are deterministic (fixed keys, nonces, prefixes and timestamps) and 
 | `file-blocks.json` | File keys and block streams: upload, empty file, two download segments, compact block size (9) |
 | `bff-route.json` | Route strings and HMAC signatures for two clients (6.10) |
 | `query.json` | Query normalization and equality (7.3) |
-| `negative.json` | Procedure checks with expected outcomes: tampering, windows, route and BFF failures, response binding, handshake and details decisions, low-order points, block stream attacks |
+| `negative.json` | Procedure checks with expected outcomes: tampering, windows and skew-probe settings, route and BFF failures (including the mandatory route signature), response binding, handshake and details decisions (including a promoted signing key), state changes against the session snapshot, low-order points, block stream attacks |
 
 Conventions: `*_hex` lowercase hex, `*_b64` standard base64, `timestamp`/`now` Unix seconds. Large block streams are given by SHA-256 plus the first block's head; the plaintext of a file case is `byte[i] = (i*31 + 7 + seed) & 0xff`. The compact case uses `block_size = 64` to exercise the primitive only; v1 traffic always uses 65536.
 
