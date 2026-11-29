@@ -342,8 +342,9 @@ function openResponse(array $c): array
         if (($e['rid'] ?? null) !== $c['request']['nonce_b64']) {
             throw new ProtocolError('rid_mismatch');
         }
+        // Sealed JSON always travels as HTTP 200; the status inside the envelope is the authoritative one.
         if (($e['method'] ?? null) !== $c['request']['method'] || ($e['path'] ?? null) !== $c['request']['path']
-            || ($e['status'] ?? null) !== $c['http_status']) {
+            || $c['http_status'] !== 200 || !is_int($e['status'] ?? null) || $e['status'] < 100 || $e['status'] > 599) {
             throw new ProtocolError('response_invalid');
         }
 
@@ -372,7 +373,7 @@ function findSigner(string $message, mixed $signatureB64, array $pinned): ?strin
     return null;
 }
 
-function verifyHandshake(array $h, array $pinnedList, string $audience, int $now): array
+function verifyHandshake(array $h, array $pinnedList, string $audience, int $now, bool $dev): array
 {
     $invalid = ['result' => 'invalid'];
     foreach (['id', 'public_key', 'expires_at'] as $field) {
@@ -390,14 +391,14 @@ function verifyHandshake(array $h, array $pinnedList, string $audience, int $now
     }
     $pinned = pinnedKeys($pinnedList);
     if ($pinned === []) {
-        return ['result' => 'unverified'];
+        return $dev ? ['result' => 'unverified'] : $invalid;
     }
     $signer = findSigner(handshakeMessage($h['id'], $h['public_key'], $h['expires_at'], $audience), $h['signature'] ?? null, $pinned);
 
     return $signer === null ? $invalid : ['result' => 'ok', 'signing_key_id' => keyId($signer)];
 }
 
-function decideDetails(array $response, array $pinnedList, string $audience, int $now): array
+function decideDetails(array $response, array $pinnedList, string $audience, int $now, bool $dev): array
 {
     $unavailable = ['outcome' => 'unavailable', 'verified' => false];
     $d = $response['sealcomms'] ?? null;
@@ -414,7 +415,7 @@ function decideDetails(array $response, array $pinnedList, string $audience, int
     $outcome = $state === 'misconfigured' ? 'unavailable' : $state;
     $pinned = pinnedKeys($pinnedList);
     if ($pinned === []) {
-        return ['outcome' => $outcome, 'verified' => false];
+        return $dev ? ['outcome' => $outcome, 'verified' => false] : $unavailable;
     }
 
     $statement = $d['statement'] ?? null;
@@ -498,6 +499,63 @@ function sealBlocks(string $key, string $prefix, string $data, int $firstBlock, 
     } while ($offset < strlen($data));
 
     return $blocks;
+}
+
+function segmentBounds(int $size, int $segmentSize, int $blockSize, mixed $segment, bool $present): array
+{
+    $n = $present ? $segment : 0;
+    $segments = max(1, (int) ceil($size / $segmentSize));
+    if (!is_int($n) || $n < 0 || $n >= $segments) {
+        throw new ProtocolError('segment_out_of_range');
+    }
+    $offset = $n * $segmentSize;
+
+    return [
+        'segments' => $segments,
+        'offset' => $offset,
+        'length' => max(0, min($segmentSize, $size - $offset)),
+        'first_block' => intdiv($offset, $blockSize),
+        'final' => $n === $segments - 1,
+    ];
+}
+
+function manifestCheck(string $carrier, array $parts, array $envelope): void
+{
+    if (isset($envelope['files']) && $carrier !== 'multipart') {
+        throw new ProtocolError('file_manifest');
+    }
+    if ($carrier === 'multipart') {
+        $files = $envelope['files'] ?? [];
+        $names = array_keys(is_array($files) ? $files : []);
+        sort($names);
+        sort($parts);
+        if (!is_array($files) || $names !== $parts) {
+            throw new ProtocolError('file_manifest');
+        }
+        foreach ($files as $entry) {
+            fileDescriptorCheck($entry);
+            if (!is_string($entry['field'] ?? null) || $entry['field'] === '') {
+                throw new ProtocolError('file_manifest');
+            }
+        }
+    }
+    if ($carrier === 'proof_with_body' && !isset($envelope['body'])) {
+        throw new ProtocolError('plain_body');
+    }
+    if (isset($envelope['body'])) {
+        if ($carrier !== 'proof_with_body') {
+            throw new ProtocolError('file_manifest');
+        }
+        fileDescriptorCheck($envelope['body']);
+    }
+}
+
+function fileDescriptorCheck(mixed $d): void
+{
+    $prefix = is_array($d) && is_string($d['prefix'] ?? null) ? unb64($d['prefix']) : null;
+    if ($prefix === null || strlen($prefix) !== 16 || ($d['block_size'] ?? null) !== 65536 || !is_int($d['size'] ?? null) || $d['size'] < 0) {
+        throw new ProtocolError('file_manifest');
+    }
 }
 
 function errorOf(callable $fn): ?string
@@ -598,7 +656,7 @@ foreach (load($dir, 'response-envelope.json')['cases'] as $c) {
         'binding_hex' => $c['binding_hex'],
         'payload' => $c['payload'],
         'now' => $c['timestamp'],
-        'http_status' => $c['status'],
+        'http_status' => 200,
         'request' => ['nonce_b64' => $c['request_nonce_b64'], 'method' => $c['request_method'], 'path' => $c['request_path']],
     ]);
     check("response/{$c['name']}/open", $opened['envelope']['status'] === $c['status']);
@@ -644,6 +702,9 @@ $query = load($dir, 'query.json');
 foreach ($query['cases'] as $c) {
     check("query/{$c['name']}", normalizeQuery($c['query']) === $c['normalized'], j(normalizeQuery($c['query'])));
 }
+foreach ($query['paths'] as $c) {
+    check("path/{$c['path']}", normalizePath($c['path']) === $c['normalized'], normalizePath($c['path']));
+}
 foreach ($query['equal'] as $i => $c) {
     check("query/equal-{$i}", (normalizeQuery($c['a']) === normalizeQuery($c['b'])) === $c['equal']);
 }
@@ -662,11 +723,12 @@ foreach (load($dir, 'negative.json')['cases'] as $c) {
             if (isset($expect['error'])) {
                 check($label, $error === $expect['error'], (string) $error);
             } else {
-                check($label, $error === null && (!isset($expect['minute']) || $result['minute'] === $expect['minute']), (string) $error);
+                check($label, $error === null && (!isset($expect['minute']) || $result['minute'] === $expect['minute'])
+                    && (!isset($expect['status']) || $result['envelope']['status'] === $expect['status']), (string) $error);
             }
             break;
         case 'verify_handshake':
-            $r = verifyHandshake($c['handshake'], $c['pinned_keys'], $c['audience'], $c['now']);
+            $r = verifyHandshake($c['handshake'], $c['pinned_keys'], $c['audience'], $c['now'], $c['dev']);
             check($label, $r === $expect, j($r));
             break;
         case 'binding':
@@ -674,7 +736,7 @@ foreach (load($dir, 'negative.json')['cases'] as $c) {
             check($label, $error === $expect['error'], (string) $error);
             break;
         case 'details_decision':
-            $r = decideDetails($c['response'], $c['pinned_keys'], $c['audience'], $c['now']);
+            $r = decideDetails($c['response'], $c['pinned_keys'], $c['audience'], $c['now'], $c['dev']);
             check($label, $r === $expect, j($r));
             break;
         case 'state_change':
@@ -684,6 +746,16 @@ foreach (load($dir, 'negative.json')['cases'] as $c) {
             $ends = in_array($cur['outcome'], ['secure', 'plain'], true)
                 && ($cur['outcome'] !== $snap['state'] || ($cur['outcome'] === 'secure' && $cur['key_id'] !== $snap['key_id']));
             check($label, $ends === $expect['ends_session']);
+            break;
+        case 'segment_bounds':
+            $r = errorOf(function () use ($c, &$out) {
+                $out = segmentBounds($c['size'], $c['segment_size'], $c['block_size'], array_key_exists('segment', $c) ? $c['segment'] : null, array_key_exists('segment', $c));
+            });
+            check($label, isset($expect['error']) ? $r === $expect['error'] : ($r === null && $out === $expect), (string) $r);
+            break;
+        case 'manifest_check':
+            $r = errorOf(fn () => manifestCheck($c['carrier'], $c['parts'], $c['envelope']));
+            check($label, isset($expect['error']) ? $r === $expect['error'] : $r === null, (string) $r);
             break;
         case 'open_blocks':
             $out = null;

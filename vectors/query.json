@@ -1,7 +1,7 @@
 {
   "spec": "sealcomms-v1",
   "file": "query.json",
-  "construction": "split on \"&\", drop empty parts, split at first \"=\", \"+\" -> space, percent-decode bytes, sort by (name, value) bytes",
+  "construction": "query: split on \"&\", drop empty parts, split at first \"=\", \"+\" -> space, percent-decode bytes, sort by (name, value) bytes; path: strip every trailing \"/\" (an all-slash path becomes \"/\")",
   "spec_section": "7.3",
   "cases": [
     {
@@ -100,6 +100,36 @@
           "a=b"
         ]
       ]
+    }
+  ],
+  "paths": [
+    {
+      "path": "/",
+      "normalized": "/"
+    },
+    {
+      "path": "/api/v1/notes",
+      "normalized": "/api/v1/notes"
+    },
+    {
+      "path": "/api/v1/notes/",
+      "normalized": "/api/v1/notes"
+    },
+    {
+      "path": "/api/v1/notes//",
+      "normalized": "/api/v1/notes"
+    },
+    {
+      "path": "//",
+      "normalized": "/"
+    },
+    {
+      "path": "/a%2Fb/C/",
+      "normalized": "/a%2Fb/C"
+    },
+    {
+      "path": "/a//b",
+      "normalized": "/a//b"
     }
   ],
   "equal": [

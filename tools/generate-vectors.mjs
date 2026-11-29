@@ -531,7 +531,7 @@ add('bff-route.json', {
 
 // ---- query normalization ----
 add('query.json', {
-  construction: 'split on "&", drop empty parts, split at first "=", "+" -> space, percent-decode bytes, sort by (name, value) bytes',
+  construction: 'query: split on "&", drop empty parts, split at first "=", "+" -> space, percent-decode bytes, sort by (name, value) bytes; path: strip every trailing "/" (an all-slash path becomes "/")',
   spec_section: '7.3',
   cases: [
     { name: 'empty', query: '', normalized: [] },
@@ -543,6 +543,15 @@ add('query.json', {
     { name: 'empty_parts_dropped', query: '&&a=1&', normalized: [['a', '1']] },
     { name: 'invalid_escape_literal', query: 'p=%zz%4', normalized: [['p', '%zz%4']] },
     { name: 'value_with_equals', query: 'k=a=b', normalized: [['k', 'a=b']] }
+  ],
+  paths: [
+    { path: '/', normalized: '/' },
+    { path: '/api/v1/notes', normalized: '/api/v1/notes' },
+    { path: '/api/v1/notes/', normalized: '/api/v1/notes' },
+    { path: '/api/v1/notes//', normalized: '/api/v1/notes' },
+    { path: '//', normalized: '/' },
+    { path: '/a%2Fb/C/', normalized: '/a%2Fb/C' },
+    { path: '/a//b', normalized: '/a//b' }
   ],
   equal: [
     { a: 'b=2&a=1', b: 'a=1&b=2', equal: true },
@@ -620,12 +629,14 @@ const viaBff = (r, real, client, route, signature) => ({
 
 // Client-side response opening.
 const resContext = (r) => ({ nonce_b64: r.request_nonce_b64, method: r.request_method, path: r.request_path });
-neg({ name: 'response_ok', kind: 'open_response', binding_hex: hex(binding), payload: resOk.payload, now: T0 + 2, http_status: 201, request: resContext(resOk), expect: { ok: true } });
-neg({ name: 'response_tampered', kind: 'open_response', binding_hex: hex(binding), payload: flip(resOk.payload, 50), now: T0 + 2, http_status: 201, request: resContext(resOk), expect: { error: 'response_invalid' } });
-neg({ name: 'response_rid_mismatch', kind: 'open_response', binding_hex: hex(binding), payload: resOk.payload, now: T0 + 2, http_status: 201, request: { ...resContext(resOk), nonce_b64: reqGet.nonce_b64 }, expect: { error: 'rid_mismatch' } });
-neg({ name: 'response_other_route', kind: 'open_response', binding_hex: hex(binding), payload: resOk.payload, now: T0 + 2, http_status: 201, request: { ...resContext(resOk), path: '/api/v1/users' }, expect: { error: 'response_invalid' } });
-neg({ name: 'response_status_mismatch', kind: 'open_response', binding_hex: hex(binding), payload: resOk.payload, now: T0 + 2, http_status: 200, request: resContext(resOk), expect: { error: 'response_invalid' } });
-neg({ name: 'response_outside_window', kind: 'open_response', binding_hex: hex(binding), payload: resOk.payload, now: T0 + 4 * 60, http_status: 201, request: resContext(resOk), expect: { error: 'response_invalid' } });
+neg({ name: 'response_ok', kind: 'open_response', binding_hex: hex(binding), payload: resOk.payload, now: T0 + 2, http_status: 200, request: resContext(resOk), expect: { ok: true } });
+neg({ name: 'response_tampered', kind: 'open_response', binding_hex: hex(binding), payload: flip(resOk.payload, 50), now: T0 + 2, http_status: 200, request: resContext(resOk), expect: { error: 'response_invalid' } });
+neg({ name: 'response_rid_mismatch', kind: 'open_response', binding_hex: hex(binding), payload: resOk.payload, now: T0 + 2, http_status: 200, request: { ...resContext(resOk), nonce_b64: reqGet.nonce_b64 }, expect: { error: 'rid_mismatch' } });
+neg({ name: 'response_other_route', kind: 'open_response', binding_hex: hex(binding), payload: resOk.payload, now: T0 + 2, http_status: 200, request: { ...resContext(resOk), path: '/api/v1/users' }, expect: { error: 'response_invalid' } });
+neg({ name: 'response_http_status_not_200', kind: 'open_response', binding_hex: hex(binding), payload: resOk.payload, now: T0 + 2, http_status: 201, request: resContext(resOk), expect: { error: 'response_invalid' } });
+neg({ name: 'response_envelope_204_under_http_200', kind: 'open_response', binding_hex: hex(binding), payload: resEmpty.payload, now: T0 + 2, http_status: 200, request: resContext(resEmpty), expect: { ok: true, status: 204 } });
+neg({ name: 'response_envelope_422_under_http_200', kind: 'open_response', binding_hex: hex(binding), payload: resErr.payload, now: T0 + 2, http_status: 200, request: resContext(resErr), expect: { ok: true, status: 422 } });
+neg({ name: 'response_outside_window', kind: 'open_response', binding_hex: hex(binding), payload: resOk.payload, now: T0 + 4 * 60, http_status: 200, request: resContext(resOk), expect: { error: 'response_invalid' } });
 {
   const mk = minuteKey(binding, minuteId(T0));
   const plain = responseEnvelope({ rid: reqPost.nonce_b64, method: 'POST', path: '/api/v1/notes', minute: minuteId(T0 + 60), status: 200, dataJson: 'null' });
@@ -633,7 +644,7 @@ neg({ name: 'response_outside_window', kind: 'open_response', binding_hex: hex(b
 }
 
 // Handshake verification by a client with pinned keys.
-const hsBase = { kind: 'verify_handshake', pinned_keys: pinned, audience: AUDIENCE };
+const hsBase = { kind: 'verify_handshake', dev: false, pinned_keys: pinned, audience: AUDIENCE };
 neg({ name: 'handshake_ok', ...hsBase, handshake: hsMain.handshake, now: T0 + 1, expect: { result: 'ok', signing_key_id: keyId(signingCurrent.publicKey) } });
 neg({ name: 'handshake_ok_with_next_key_only', ...hsBase, pinned_keys: [b64(signingNext.publicKey), b64(signingCurrent.publicKey)], handshake: hsMain.handshake, now: T0 + 1, expect: { result: 'ok', signing_key_id: keyId(signingCurrent.publicKey) } });
 neg({ name: 'handshake_wrong_audience', ...hsBase, audience: 'evil.example.test', handshake: hsMain.handshake, now: T0 + 1, expect: { result: 'invalid' } });
@@ -642,14 +653,16 @@ neg({ name: 'handshake_expired', ...hsBase, handshake: hsMain.handshake, now: T0
 neg({ name: 'handshake_expiry_too_far_ahead', ...hsBase, handshake: hsMain.handshake, now: T0 - 200, expect: { result: 'invalid' } });
 neg({ name: 'handshake_not_pinned_signer', ...hsBase, pinned_keys: [b64(signingNext.publicKey)], handshake: hsMain.handshake, now: T0 + 1, expect: { result: 'invalid' } });
 neg({ name: 'handshake_public_key_swapped', ...hsBase, handshake: { ...hsMain.handshake, public_key: b64(transportPublic) }, now: T0 + 1, expect: { result: 'invalid' } });
-neg({ name: 'handshake_unpinned_dev_mode', ...hsBase, pinned_keys: [], handshake: hsMain.handshake, now: T0 + 1, expect: { result: 'unverified' } });
+neg({ name: 'handshake_unpinned_dev_mode', ...hsBase, dev: true, pinned_keys: [], handshake: hsMain.handshake, now: T0 + 1, expect: { result: 'unverified' } });
+neg({ name: 'handshake_unpinned_without_dev', ...hsBase, pinned_keys: [], handshake: hsMain.handshake, now: T0 + 1, expect: { result: 'invalid' } });
+neg({ name: 'handshake_pinned_dev_changes_nothing', ...hsBase, dev: true, audience: 'evil.example.test', handshake: hsMain.handshake, now: T0 + 1, expect: { result: 'invalid' } });
 
 // Binding derivation must refuse low-order points.
 neg({ name: 'binding_low_order_point', kind: 'binding', server_ephemeral_secret_hex: hex(serverEphSecret), client_public_b64: b64(new Uint8Array(32)), expect: { error: 'handshake_invalid' } });
 neg({ name: 'binding_short_public_key', kind: 'binding', server_ephemeral_secret_hex: hex(serverEphSecret), client_public_b64: b64(new Uint8Array(31).fill(9)), expect: { error: 'handshake_invalid' } });
 
 // Details decisions by a client with pinned keys.
-const dBase = { kind: 'details_decision', pinned_keys: pinned, audience: AUDIENCE };
+const dBase = { kind: 'details_decision', dev: false, pinned_keys: pinned, audience: AUDIENCE };
 const st = (state, signedAt, audience = AUDIENCE, signer) => statementFor(state, signedAt, audience, signer).statement;
 neg({ name: 'details_secure_verified', ...dBase, response: detailsBody('secure', st('secure', T0)), now: T0 + 10, expect: { outcome: 'secure', verified: true, signing_key_id: keyId(signingCurrent.publicKey), signed_at: T0 } });
 neg({ name: 'details_secure_23h_old_ok', ...dBase, response: detailsBody('secure', st('secure', T0 - 23 * 3600)), now: T0, expect: { outcome: 'secure', verified: true, signing_key_id: keyId(signingCurrent.publicKey), signed_at: T0 - 23 * 3600 } });
@@ -672,7 +685,19 @@ neg({ name: 'details_statement_malformed', ...dBase, response: detailsBody('plai
 }
 neg({ name: 'details_misconfigured_verified', ...dBase, response: detailsBody('misconfigured', st('misconfigured', T0)), now: T0, expect: { outcome: 'unavailable', verified: true, signing_key_id: keyId(signingCurrent.publicKey), signed_at: T0 } });
 neg({ name: 'details_unknown_state', ...dBase, response: { sealcomms: { version: VERSION, state: 'off', server_time: timeString(T0) } }, now: T0, expect: { outcome: 'unavailable', verified: false } });
-neg({ name: 'details_dev_mode_unpinned_plain', ...dBase, pinned_keys: [], response: detailsBody('plain', undefined), now: T0, expect: { outcome: 'plain', verified: false } });
+neg({ name: 'details_dev_mode_unpinned_plain', ...dBase, dev: true, pinned_keys: [], response: detailsBody('plain', undefined), now: T0, expect: { outcome: 'plain', verified: false } });
+neg({ name: 'details_unpinned_without_dev', ...dBase, pinned_keys: [], response: detailsBody('plain', undefined), now: T0, expect: { outcome: 'unavailable', verified: false } });
+{
+  // A secure server without a signing key (outside production only): empty signing fields, no statement.
+  const unsigned = detailsBody('secure', undefined);
+  unsigned.sealcomms.signing_key_id = '';
+  unsigned.sealcomms.signing_keys = [];
+  neg({ name: 'details_secure_unsigned_dev_mode', ...dBase, dev: true, pinned_keys: [], response: unsigned, now: T0, expect: { outcome: 'secure', verified: false } });
+  neg({ name: 'details_secure_unsigned_pinned', ...dBase, response: unsigned, now: T0, expect: { outcome: 'unavailable', verified: false, incident: 'details_signature' } });
+  const nullId = detailsBody('secure', st('secure', T0));
+  nullId.sealcomms.signing_key_id = null;
+  neg({ name: 'details_secure_null_signing_key_id', ...dBase, response: nullId, now: T0, expect: { outcome: 'unavailable', verified: false } });
+}
 
 // Signing key rotation: after promotion the next key signs; any pinned key is accepted.
 neg({ name: 'details_signed_by_promoted_key', ...dBase, response: detailsBody('secure', st('secure', T0, AUDIENCE, signingNext), T0, signingNext), now: T0, expect: { outcome: 'secure', verified: true, signing_key_id: keyId(signingNext.publicKey), signed_at: T0 } });
@@ -720,6 +745,37 @@ neg({ name: 'blocks_wrong_declared_size', ...fBase, wire_hex: hex(compactWire), 
   neg({ name: 'blocks_empty_wire', ...fBase, wire_hex: '', expected_size: null, final: true, expect: { error: 'file_invalid' } });
 }
 
+// Segment bounds (9.5).
+const sb = (name, size, segment, expect) => neg({ name, kind: 'segment_bounds', size, segment_size: DL_SEGMENT, block_size: 65536, ...(segment === undefined ? {} : { segment }), expect });
+sb('segment_empty_file', 0, 0, { segments: 1, offset: 0, length: 0, first_block: 0, final: true });
+sb('segment_first_of_two', dlSize, 0, { segments: 2, offset: 0, length: DL_SEGMENT, first_block: 0, final: false });
+sb('segment_last_of_two', dlSize, 1, { segments: 2, offset: DL_SEGMENT, length: 70000, first_block: 16, final: true });
+sb('segment_exact_multiple', 2 * DL_SEGMENT, 1, { segments: 2, offset: DL_SEGMENT, length: DL_SEGMENT, first_block: 16, final: true });
+sb('segment_missing_means_zero', 100, undefined, { segments: 1, offset: 0, length: 100, first_block: 0, final: true });
+sb('segment_past_end', dlSize, 2, { error: 'segment_out_of_range' });
+sb('segment_negative', dlSize, -1, { error: 'segment_out_of_range' });
+sb('segment_not_integer', dlSize, '1', { error: 'segment_out_of_range' });
+sb('segment_fractional', dlSize, 0.5, { error: 'segment_out_of_range' });
+
+// Manifest and carrier consistency (9.3, 7.2.1).
+const entry = reqUpload.files.f0;
+const mc = (name, carrier, parts, envelope, expect) => neg({ name, kind: 'manifest_check', carrier, parts, envelope, expect });
+mc('manifest_ok', 'multipart', ['f0'], { files: { f0: entry } }, { ok: true });
+mc('manifest_extra_part', 'multipart', ['f0', 'f1'], { files: { f0: entry } }, { error: 'file_manifest' });
+mc('manifest_missing_part', 'multipart', [], { files: { f0: entry } }, { error: 'file_manifest' });
+mc('manifest_no_files_with_part', 'multipart', ['f0'], {}, { error: 'file_manifest' });
+mc('manifest_no_files_no_parts', 'multipart', [], {}, { ok: true });
+mc('manifest_wrong_block_size', 'multipart', ['f0'], { files: { f0: { ...entry, block_size: 4096 } } }, { error: 'file_manifest' });
+mc('manifest_short_prefix', 'multipart', ['f0'], { files: { f0: { ...entry, prefix: b64(new Uint8Array(15)) } } }, { error: 'file_manifest' });
+mc('manifest_empty_field', 'multipart', ['f0'], { files: { f0: { ...entry, field: '' } } }, { error: 'file_manifest' });
+mc('manifest_negative_size', 'multipart', ['f0'], { files: { f0: { ...entry, size: -1 } } }, { error: 'file_manifest' });
+mc('manifest_string_size', 'multipart', ['f0'], { files: { f0: { ...entry, size: '100' } } }, { error: 'file_manifest' });
+mc('manifest_files_outside_multipart', 'json_body', [], { files: { f0: entry } }, { error: 'file_manifest' });
+mc('raw_body_ok', 'proof_with_body', [], { body: reqRawBody.body }, { ok: true });
+mc('raw_body_descriptor_without_body', 'proof', [], { body: reqRawBody.body }, { error: 'file_manifest' });
+mc('raw_body_missing_descriptor', 'proof_with_body', [], {}, { error: 'plain_body' });
+mc('raw_body_wrong_block_size', 'proof_with_body', [], { body: { ...reqRawBody.body, block_size: 1 } }, { error: 'file_manifest' });
+
 add('negative.json', {
   description: 'Verification vectors: each case runs one procedure of the spec and states the expected outcome (success or error code).',
   spec_section: '6-9',
@@ -730,7 +786,9 @@ add('negative.json', {
     binding: 'server derives the binding key from a client public key (6.6)',
     details_decision: 'client decides on a details answer (8.2)',
     open_blocks: 'receiver opens a run of file blocks (9.4)',
-    state_change: 'client compares a verified details outcome with the session snapshot (8.6)'
+    state_change: 'client compares a verified details outcome with the session snapshot (8.6)',
+    segment_bounds: 'server computes the segment of a download, or refuses it (9.5)',
+    manifest_check: 'server checks envelope file fields against the carrier and parts (7.2.1, 9.3)'
   },
   cases: negatives
 });
@@ -754,7 +812,7 @@ for (const [name, content] of Object.entries(files)) {
     writeFileSync(path, body);
   }
 }
-const count = Object.values(files).reduce((n, f) => n + (f.cases?.length ?? 0) + (f.equal?.length ?? 0), 0);
+const count = Object.values(files).reduce((n, f) => n + (f.cases?.length ?? 0) + (f.equal?.length ?? 0) + (f.paths?.length ?? 0), 0);
 if (CHECK && differ) {
   console.error(`${differ} vector file(s) differ from the generator output`);
   process.exit(1);
