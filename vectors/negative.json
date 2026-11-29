@@ -9,7 +9,8 @@
     "verify_handshake": "client verifies a signed handshake (8.4)",
     "binding": "server derives the binding key from a client public key (6.6)",
     "details_decision": "client decides on a details answer (8.2)",
-    "open_blocks": "receiver opens a run of file blocks (9.4)"
+    "open_blocks": "receiver opens a run of file blocks (9.4)",
+    "state_change": "client compares a verified details outcome with the session snapshot (8.6)"
   },
   "cases": [
     {
@@ -147,6 +148,70 @@
       },
       "expect": {
         "error": "window_expired"
+      }
+    },
+    {
+      "name": "request_skew_probe_disabled",
+      "kind": "open_request",
+      "skew_probe_minutes": 0,
+      "binding_hex": "3f272852ef96e12abb3857783ae704158c6f71c2c5aee262a699867623574f4d",
+      "payload": "8Pn8lLSJZCIajQrzZqkbqM3FjUWqRsi3uPgv3c/FxVQWYzJHlxmahSTWtBg90WXbOm2X93y2CiQxOvuRJ/Qc91U5H9qoo1iPwG3GieiEs1rTyTCVM9n6L5niarXHX2TP5805gBF6i7NS/+ATKSrEmJw1nr0KORXhnDXquDJMtTf521j8593ToD3YmzsjP6te7XhtoVgOeSsPZJqrLs50WseU37KWGAWgg7pdhozg4Mu59eLB9LMi0+1/j4rwfdEzQbtdBWglJrEQm0OVp7jqVBJ6aOuFMgCib138H5Gn1X/iu2DRtw==",
+      "now": 1795955996,
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/notes",
+        "query": ""
+      },
+      "expect": {
+        "error": "invalid_payload"
+      }
+    },
+    {
+      "name": "request_skew_probe_3_outside",
+      "kind": "open_request",
+      "skew_probe_minutes": 3,
+      "binding_hex": "3f272852ef96e12abb3857783ae704158c6f71c2c5aee262a699867623574f4d",
+      "payload": "8Pn8lLSJZCIajQrzZqkbqM3FjUWqRsi3uPgv3c/FxVQWYzJHlxmahSTWtBg90WXbOm2X93y2CiQxOvuRJ/Qc91U5H9qoo1iPwG3GieiEs1rTyTCVM9n6L5niarXHX2TP5805gBF6i7NS/+ATKSrEmJw1nr0KORXhnDXquDJMtTf521j8593ToD3YmzsjP6te7XhtoVgOeSsPZJqrLs50WseU37KWGAWgg7pdhozg4Mu59eLB9LMi0+1/j4rwfdEzQbtdBWglJrEQm0OVp7jqVBJ6aOuFMgCib138H5Gn1X/iu2DRtw==",
+      "now": 1795955996,
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/notes",
+        "query": ""
+      },
+      "expect": {
+        "error": "invalid_payload"
+      }
+    },
+    {
+      "name": "request_skew_probe_3_inside",
+      "kind": "open_request",
+      "skew_probe_minutes": 3,
+      "binding_hex": "3f272852ef96e12abb3857783ae704158c6f71c2c5aee262a699867623574f4d",
+      "payload": "8Pn8lLSJZCIajQrzZqkbqM3FjUWqRsi3uPgv3c/FxVQWYzJHlxmahSTWtBg90WXbOm2X93y2CiQxOvuRJ/Qc91U5H9qoo1iPwG3GieiEs1rTyTCVM9n6L5niarXHX2TP5805gBF6i7NS/+ATKSrEmJw1nr0KORXhnDXquDJMtTf521j8593ToD3YmzsjP6te7XhtoVgOeSsPZJqrLs50WseU37KWGAWgg7pdhozg4Mu59eLB9LMi0+1/j4rwfdEzQbtdBWglJrEQm0OVp7jqVBJ6aOuFMgCib138H5Gn1X/iu2DRtw==",
+      "now": 1795955876,
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/notes",
+        "query": ""
+      },
+      "expect": {
+        "error": "window_expired"
+      }
+    },
+    {
+      "name": "require_route_signature_direct_refused",
+      "kind": "open_request",
+      "require_route_signature": true,
+      "binding_hex": "3f272852ef96e12abb3857783ae704158c6f71c2c5aee262a699867623574f4d",
+      "payload": "8Pn8lLSJZCIajQrzZqkbqM3FjUWqRsi3uPgv3c/FxVQWYzJHlxmahSTWtBg90WXbOm2X93y2CiQxOvuRJ/Qc91U5H9qoo1iPwG3GieiEs1rTyTCVM9n6L5niarXHX2TP5805gBF6i7NS/+ATKSrEmJw1nr0KORXhnDXquDJMtTf521j8593ToD3YmzsjP6te7XhtoVgOeSsPZJqrLs50WseU37KWGAWgg7pdhozg4Mu59eLB9LMi0+1/j4rwfdEzQbtdBWglJrEQm0OVp7jqVBJ6aOuFMgCib138H5Gn1X/iu2DRtw==",
+      "now": 1795955696,
+      "request": {
+        "method": "POST",
+        "path": "/api/v1/notes",
+        "query": ""
+      },
+      "expect": {
+        "error": "route_signature_required"
       }
     },
     {
@@ -496,6 +561,57 @@
       },
       "expect": {
         "error": "route_mismatch"
+      }
+    },
+    {
+      "name": "require_route_signature_bff_ok",
+      "kind": "open_request",
+      "binding_hex": "3f272852ef96e12abb3857783ae704158c6f71c2c5aee262a699867623574f4d",
+      "payload": "xCjtwvT/ruPWt4vL/PsAJbxyEWa0mK0I5cwIJCGXzjJkjMka51mJvb/XEHMFqCrkKYkFmwWRmyH9gQlMzdQrM2mkJXKQVwrlD//2zI6G3yOdmSfaZu8fdhUudMEPiOD5AHDcRPFcf9umdNMR4eAPLkpflJBHwPxgQlbOBQmgIOaGpWMFJ4rzwklL9DVcpyl7XfQECgAX",
+      "now": 1795955696,
+      "bff_secrets": {
+        "web": "web-bff-secret-0123456789abcdef-0123456789",
+        "admin": "admin-bff-secret-fedcba9876543210-98765432"
+      },
+      "require_route_signature": true,
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/notes/7",
+        "query": "",
+        "headers": {
+          "x-sealcomms-client": "web",
+          "x-sealcomms-route": "POST /bff/notes/7",
+          "x-sealcomms-route-signature": "zESGE4/1J5/h8B2l5QceMyN83jbMxuyqIhuKvR7zGNI="
+        }
+      },
+      "expect": {
+        "ok": true,
+        "minute": "29932594"
+      }
+    },
+    {
+      "name": "require_route_signature_bad_signature",
+      "kind": "open_request",
+      "binding_hex": "3f272852ef96e12abb3857783ae704158c6f71c2c5aee262a699867623574f4d",
+      "payload": "xCjtwvT/ruPWt4vL/PsAJbxyEWa0mK0I5cwIJCGXzjJkjMka51mJvb/XEHMFqCrkKYkFmwWRmyH9gQlMzdQrM2mkJXKQVwrlD//2zI6G3yOdmSfaZu8fdhUudMEPiOD5AHDcRPFcf9umdNMR4eAPLkpflJBHwPxgQlbOBQmgIOaGpWMFJ4rzwklL9DVcpyl7XfQECgAX",
+      "now": 1795955696,
+      "bff_secrets": {
+        "web": "web-bff-secret-0123456789abcdef-0123456789",
+        "admin": "admin-bff-secret-fedcba9876543210-98765432"
+      },
+      "require_route_signature": true,
+      "request": {
+        "method": "PUT",
+        "path": "/api/v1/notes/7",
+        "query": "",
+        "headers": {
+          "x-sealcomms-client": "admin",
+          "x-sealcomms-route": "POST /bff/notes/7",
+          "x-sealcomms-route-signature": "zESGE4/1J5/h8B2l5QceMyN83jbMxuyqIhuKvR7zGNI="
+        }
+      },
+      "expect": {
+        "error": "route_signature"
       }
     },
     {
@@ -1406,6 +1522,210 @@
       "expect": {
         "outcome": "plain",
         "verified": false
+      }
+    },
+    {
+      "name": "details_signed_by_promoted_key",
+      "kind": "details_decision",
+      "pinned_keys": [
+        "W96l2d5MS+AbVAwonLZ9w6NZXBUBFV1QHCsApGflNmA=",
+        "QhkUZYdnn2FQAhjKc5FKip8F0XCg4N5cgulOwUB2kvI="
+      ],
+      "audience": "app.example.test",
+      "response": {
+        "sealcomms": {
+          "version": "sealcomms-v1",
+          "state": "secure",
+          "server_time": "2026-11-29T12:34:56Z",
+          "key_id": "7701d26e3d766896",
+          "public_key": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
+          "signing_key_id": "4c67a033b42414eb",
+          "signing_keys": [
+            "QhkUZYdnn2FQAhjKc5FKip8F0XCg4N5cgulOwUB2kvI=",
+            "W96l2d5MS+AbVAwonLZ9w6NZXBUBFV1QHCsApGflNmA="
+          ],
+          "params": {
+            "block_size": 65536,
+            "segment_size": 4194304,
+            "parallel_segments": 2,
+            "window_minutes": 1,
+            "nonce_bytes": 24,
+            "replay_ttl": 180
+          },
+          "statement": {
+            "state": "secure",
+            "key_id": "7701d26e3d766896",
+            "public_key": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
+            "signed_at": "2026-11-29T12:34:56Z",
+            "audience": "app.example.test",
+            "signing_key_id": "4c67a033b42414eb",
+            "signature": "RMwjNsjHCHbX5Et97Yy3sCbmyEVi3By4zAYV3DyUADifsQGOrI/zcKr3jFfG21tZ8DxSflg1mhRTckzYmcJ2Cg=="
+          }
+        }
+      },
+      "now": 1795955696,
+      "expect": {
+        "outcome": "secure",
+        "verified": true,
+        "signing_key_id": "4c67a033b42414eb",
+        "signed_at": 1795955696
+      }
+    },
+    {
+      "name": "details_promoted_key_not_pinned",
+      "kind": "details_decision",
+      "pinned_keys": [
+        "W96l2d5MS+AbVAwonLZ9w6NZXBUBFV1QHCsApGflNmA="
+      ],
+      "audience": "app.example.test",
+      "response": {
+        "sealcomms": {
+          "version": "sealcomms-v1",
+          "state": "secure",
+          "server_time": "2026-11-29T12:34:56Z",
+          "key_id": "7701d26e3d766896",
+          "public_key": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
+          "signing_key_id": "4c67a033b42414eb",
+          "signing_keys": [
+            "QhkUZYdnn2FQAhjKc5FKip8F0XCg4N5cgulOwUB2kvI=",
+            "W96l2d5MS+AbVAwonLZ9w6NZXBUBFV1QHCsApGflNmA="
+          ],
+          "params": {
+            "block_size": 65536,
+            "segment_size": 4194304,
+            "parallel_segments": 2,
+            "window_minutes": 1,
+            "nonce_bytes": 24,
+            "replay_ttl": 180
+          },
+          "statement": {
+            "state": "secure",
+            "key_id": "7701d26e3d766896",
+            "public_key": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
+            "signed_at": "2026-11-29T12:34:56Z",
+            "audience": "app.example.test",
+            "signing_key_id": "4c67a033b42414eb",
+            "signature": "RMwjNsjHCHbX5Et97Yy3sCbmyEVi3By4zAYV3DyUADifsQGOrI/zcKr3jFfG21tZ8DxSflg1mhRTckzYmcJ2Cg=="
+          }
+        }
+      },
+      "now": 1795955696,
+      "expect": {
+        "outcome": "unavailable",
+        "verified": false,
+        "incident": "details_signature"
+      }
+    },
+    {
+      "name": "state_same_secure",
+      "kind": "state_change",
+      "snapshot": {
+        "state": "secure",
+        "key_id": "7701d26e3d766896"
+      },
+      "current": {
+        "outcome": "secure",
+        "key_id": "7701d26e3d766896",
+        "signing_key_id": "318550cabb36a258"
+      },
+      "expect": {
+        "ends_session": false
+      }
+    },
+    {
+      "name": "state_signing_key_rotated_only",
+      "kind": "state_change",
+      "snapshot": {
+        "state": "secure",
+        "key_id": "7701d26e3d766896"
+      },
+      "current": {
+        "outcome": "secure",
+        "key_id": "7701d26e3d766896",
+        "signing_key_id": "4c67a033b42414eb"
+      },
+      "expect": {
+        "ends_session": false
+      }
+    },
+    {
+      "name": "state_transport_key_rotated",
+      "kind": "state_change",
+      "snapshot": {
+        "state": "secure",
+        "key_id": "7701d26e3d766896"
+      },
+      "current": {
+        "outcome": "secure",
+        "key_id": "58c62ea0a981cc33",
+        "signing_key_id": "318550cabb36a258"
+      },
+      "expect": {
+        "ends_session": true
+      }
+    },
+    {
+      "name": "state_secure_to_plain",
+      "kind": "state_change",
+      "snapshot": {
+        "state": "secure",
+        "key_id": "7701d26e3d766896"
+      },
+      "current": {
+        "outcome": "plain",
+        "key_id": "",
+        "signing_key_id": "318550cabb36a258"
+      },
+      "expect": {
+        "ends_session": true
+      }
+    },
+    {
+      "name": "state_plain_to_secure",
+      "kind": "state_change",
+      "snapshot": {
+        "state": "plain",
+        "key_id": ""
+      },
+      "current": {
+        "outcome": "secure",
+        "key_id": "7701d26e3d766896",
+        "signing_key_id": "318550cabb36a258"
+      },
+      "expect": {
+        "ends_session": true
+      }
+    },
+    {
+      "name": "state_plain_same",
+      "kind": "state_change",
+      "snapshot": {
+        "state": "plain",
+        "key_id": ""
+      },
+      "current": {
+        "outcome": "plain",
+        "key_id": "",
+        "signing_key_id": ""
+      },
+      "expect": {
+        "ends_session": false
+      }
+    },
+    {
+      "name": "state_unavailable_keeps_session",
+      "kind": "state_change",
+      "snapshot": {
+        "state": "secure",
+        "key_id": "7701d26e3d766896"
+      },
+      "current": {
+        "outcome": "unavailable",
+        "key_id": "",
+        "signing_key_id": ""
+      },
+      "expect": {
+        "ends_session": false
       }
     },
     {

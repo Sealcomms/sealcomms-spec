@@ -234,14 +234,16 @@ const statementFor = (state, signedAt, audience, signer = signingCurrent) => {
     }
   };
 };
-const detailsBody = (state, statement, at = T0) => {
+const detailsBody = (state, statement, at = T0, signer = signingCurrent) => {
   const base = { version: VERSION, state, server_time: timeString(at) };
   if (state === 'secure') {
     Object.assign(base, {
       key_id: keyId(transportPublic),
       public_key: b64(transportPublic),
-      signing_key_id: keyId(signingCurrent.publicKey),
-      signing_keys: [b64(signingCurrent.publicKey), b64(signingNext.publicKey)],
+      signing_key_id: keyId(signer.publicKey),
+      signing_keys: signer === signingCurrent
+        ? [b64(signingCurrent.publicKey), b64(signingNext.publicKey)]
+        : [b64(signer.publicKey), b64(signingCurrent.publicKey)],
       params
     });
   }
@@ -571,6 +573,10 @@ neg({ name: 'request_not_base64', kind: 'open_request', binding_hex: hex(binding
 neg({ name: 'request_too_short', kind: 'open_request', binding_hex: hex(binding), payload: b64(new Uint8Array(39)), now: T0, request: reqContext(reqPost), expect: { error: 'invalid_payload' } });
 neg({ name: 'request_window_expired_old', kind: 'open_request', binding_hex: hex(binding), payload: reqPost.payload, now: T0 + 5 * 60, request: reqContext(reqPost), expect: { error: 'window_expired' } });
 neg({ name: 'request_window_expired_future', kind: 'open_request', binding_hex: hex(binding), payload: reqPost.payload, now: T0 - 3 * 60, request: reqContext(reqPost), expect: { error: 'window_expired' } });
+neg({ name: 'request_skew_probe_disabled', kind: 'open_request', skew_probe_minutes: 0, binding_hex: hex(binding), payload: reqPost.payload, now: T0 + 5 * 60, request: reqContext(reqPost), expect: { error: 'invalid_payload' } });
+neg({ name: 'request_skew_probe_3_outside', kind: 'open_request', skew_probe_minutes: 3, binding_hex: hex(binding), payload: reqPost.payload, now: T0 + 5 * 60, request: reqContext(reqPost), expect: { error: 'invalid_payload' } });
+neg({ name: 'request_skew_probe_3_inside', kind: 'open_request', skew_probe_minutes: 3, binding_hex: hex(binding), payload: reqPost.payload, now: T0 + 3 * 60, request: reqContext(reqPost), expect: { error: 'window_expired' } });
+neg({ name: 'require_route_signature_direct_refused', kind: 'open_request', require_route_signature: true, binding_hex: hex(binding), payload: reqPost.payload, now: T0, request: reqContext(reqPost), expect: { error: 'route_signature_required' } });
 neg({ name: 'request_far_outside_probe_range', kind: 'open_request', binding_hex: hex(binding), payload: reqPost.payload, now: T0 + 30 * 60, request: reqContext(reqPost), expect: { error: 'invalid_payload' } });
 {
   // The minute inside the envelope differs from the minute of the key that opened it.
@@ -608,6 +614,8 @@ const viaBff = (r, real, client, route, signature) => ({
   neg({ name: 'bff_route_other_api_call', ...base, request: viaBff(bffReq, { method: 'DELETE', path: '/api/v1/notes/7' }, 'web', 'POST /bff/notes/7', sig('web', T0)), expect: { error: 'route_signature' } });
   neg({ name: 'bff_route_header_differs_from_envelope', ...base, request: viaBff(bffReq, real, 'web', 'POST /bff/notes/8', routeSignature(bffSecrets.web, routeString('web', 'POST /bff/notes/8', 'PUT', '/api/v1/notes/7', minuteId(T0), bffReq.nonce_b64))), expect: { error: 'route_mismatch' } });
   neg({ name: 'bff_route_without_headers_compares_real_route', ...base, request: { ...real, query: '' }, expect: { error: 'route_mismatch' } });
+  neg({ name: 'require_route_signature_bff_ok', ...base, require_route_signature: true, request: viaBff(bffReq, real, 'web', 'POST /bff/notes/7', sig('web', T0)), expect: { ok: true, minute: bffReq.minute } });
+  neg({ name: 'require_route_signature_bad_signature', ...base, require_route_signature: true, request: viaBff(bffReq, real, 'admin', 'POST /bff/notes/7', sig('web', T0)), expect: { error: 'route_signature' } });
 }
 
 // Client-side response opening.
@@ -666,6 +674,21 @@ neg({ name: 'details_misconfigured_verified', ...dBase, response: detailsBody('m
 neg({ name: 'details_unknown_state', ...dBase, response: { sealcomms: { version: VERSION, state: 'off', server_time: timeString(T0) } }, now: T0, expect: { outcome: 'unavailable', verified: false } });
 neg({ name: 'details_dev_mode_unpinned_plain', ...dBase, pinned_keys: [], response: detailsBody('plain', undefined), now: T0, expect: { outcome: 'plain', verified: false } });
 
+// Signing key rotation: after promotion the next key signs; any pinned key is accepted.
+neg({ name: 'details_signed_by_promoted_key', ...dBase, response: detailsBody('secure', st('secure', T0, AUDIENCE, signingNext), T0, signingNext), now: T0, expect: { outcome: 'secure', verified: true, signing_key_id: keyId(signingNext.publicKey), signed_at: T0 } });
+neg({ name: 'details_promoted_key_not_pinned', ...dBase, pinned_keys: [b64(signingCurrent.publicKey)], response: detailsBody('secure', st('secure', T0, AUDIENCE, signingNext), T0, signingNext), now: T0, expect: { outcome: 'unavailable', verified: false, incident: 'details_signature' } });
+
+// State change against the session snapshot (8.6).
+const tKid = keyId(transportPublic);
+const sc = (name, snapshot, current, ends) => neg({ name, kind: 'state_change', snapshot, current, expect: { ends_session: ends } });
+sc('state_same_secure', { state: 'secure', key_id: tKid }, { outcome: 'secure', key_id: tKid, signing_key_id: keyId(signingCurrent.publicKey) }, false);
+sc('state_signing_key_rotated_only', { state: 'secure', key_id: tKid }, { outcome: 'secure', key_id: tKid, signing_key_id: keyId(signingNext.publicKey) }, false);
+sc('state_transport_key_rotated', { state: 'secure', key_id: tKid }, { outcome: 'secure', key_id: keyId(clientPublic), signing_key_id: keyId(signingCurrent.publicKey) }, true);
+sc('state_secure_to_plain', { state: 'secure', key_id: tKid }, { outcome: 'plain', key_id: '', signing_key_id: keyId(signingCurrent.publicKey) }, true);
+sc('state_plain_to_secure', { state: 'plain', key_id: '' }, { outcome: 'secure', key_id: tKid, signing_key_id: keyId(signingCurrent.publicKey) }, true);
+sc('state_plain_same', { state: 'plain', key_id: '' }, { outcome: 'plain', key_id: '', signing_key_id: '' }, false);
+sc('state_unavailable_keeps_session', { state: 'secure', key_id: tKid }, { outcome: 'unavailable', key_id: '', signing_key_id: '' }, false);
+
 // File blocks.
 const compactWire = fileCases[4]._wire;
 const step = 64 + 17;
@@ -706,7 +729,8 @@ add('negative.json', {
     verify_handshake: 'client verifies a signed handshake (8.4)',
     binding: 'server derives the binding key from a client public key (6.6)',
     details_decision: 'client decides on a details answer (8.2)',
-    open_blocks: 'receiver opens a run of file blocks (9.4)'
+    open_blocks: 'receiver opens a run of file blocks (9.4)',
+    state_change: 'client compares a verified details outcome with the session snapshot (8.6)'
   },
   cases: negatives
 });

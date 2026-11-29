@@ -253,7 +253,7 @@ function splitPayload(string $payload, string $code): array
     return [substr($raw, 0, NONCE_BYTES), substr($raw, NONCE_BYTES)];
 }
 
-function openRequestPayload(string $binding, string $payload, int $now): array
+function openRequestPayload(string $binding, string $payload, int $now, int $probe = 10): array
 {
     [$nonce, $box] = splitPayload($payload, 'invalid_payload');
     foreach ([0, -60, 60] as $delta) {
@@ -267,7 +267,7 @@ function openRequestPayload(string $binding, string $payload, int $now): array
             return $opened;
         }
     }
-    for ($offset = -10; $offset <= 10; $offset++) {
+    for ($offset = -$probe; $offset <= $probe; $offset++) {
         if (abs($offset) > 1 && sodium_crypto_secretbox_open($box, $nonce, minuteKey($binding, minuteId($now + $offset * 60))) !== false) {
             throw new ProtocolError('window_expired');
         }
@@ -293,13 +293,16 @@ function verifyRoute(array $secrets, ?string $client, string $route, string $met
 function openRequest(array $c): array
 {
     $binding = hex2bin($c['binding_hex']);
-    $opened = openRequestPayload($binding, $c['payload'], $c['now']);
+    $opened = openRequestPayload($binding, $c['payload'], $c['now'], $c['skew_probe_minutes'] ?? 10);
     $e = $opened['envelope'];
     $req = $c['request'];
     $method = $req['method'];
     $path = $req['path'];
     $headers = $req['headers'] ?? [];
 
+    if (($c['require_route_signature'] ?? false) && !isset($headers['x-sealcomms-route'])) {
+        throw new ProtocolError('route_signature_required');
+    }
     if (isset($headers['x-sealcomms-route'])) {
         $ok = verifyRoute(
             $c['bff_secrets'] ?? [],
@@ -673,6 +676,14 @@ foreach (load($dir, 'negative.json')['cases'] as $c) {
         case 'details_decision':
             $r = decideDetails($c['response'], $c['pinned_keys'], $c['audience'], $c['now']);
             check($label, $r === $expect, j($r));
+            break;
+        case 'state_change':
+            // Only a verified secure/plain outcome can change the state; the signing key is not part of it.
+            $cur = $c['current'];
+            $snap = $c['snapshot'];
+            $ends = in_array($cur['outcome'], ['secure', 'plain'], true)
+                && ($cur['outcome'] !== $snap['state'] || ($cur['outcome'] === 'secure' && $cur['key_id'] !== $snap['key_id']));
+            check($label, $ends === $expect['ends_session']);
             break;
         case 'open_blocks':
             $out = null;
