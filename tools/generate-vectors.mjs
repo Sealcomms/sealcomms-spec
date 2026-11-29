@@ -297,7 +297,7 @@ const reqPost = requestCase('post_json', 'json_body', {
   method: 'POST',
   path: '/api/v1/notes',
   query: '',
-  dataJson: J({ title: 'Ação à noite', tags: ['a/b', 'c'], amount: 12.5, empty: '', none: null })
+  dataJson: J({ title: 'Café crème – naïve', tags: ['a/b', 'c'], amount: 12.5, empty: '', none: null })
 });
 const reqGet = requestCase('get_with_query', 'proof_header', {
   timestamp: T0,
@@ -319,9 +319,9 @@ const reqUpload = requestCase('multipart_upload', 'multipart', {
   path: '/api/v1/notes/7/attachments',
   query: '',
   files: {
-    f0: { field: 'attachments[]', name: 'relatório.pdf', type: 'application/pdf', size: uploadFile.length, prefix: b64(prefixUpload), block_size: 65536 }
+    f0: { field: 'attachments[]', name: 'résumé.pdf', type: 'application/pdf', size: uploadFile.length, prefix: b64(prefixUpload), block_size: 65536 }
   },
-  dataJson: J({ description: 'Anexo' })
+  dataJson: J({ description: 'Attachment' })
 });
 const reqSegment = requestCase('download_segment_1', 'proof_header', {
   timestamp: T0,
@@ -372,7 +372,7 @@ const responseCase = (name, request, spec) => {
     payload: sealPayload(utf8(plaintext), mk, nonce)
   };
 };
-const resOk = responseCase('post_json_201', reqPost, { status: 201, timestamp: T0 + 1, dataJson: J({ id: 7, title: 'Ação à noite' }) });
+const resOk = responseCase('post_json_201', reqPost, { status: 201, timestamp: T0 + 1, dataJson: J({ id: 7, title: 'Café crème – naïve' }) });
 const resErr = responseCase('get_422', reqGet, { status: 422, timestamp: T0 + 1, dataJson: J({ errors: { page: ['invalid'] } }) });
 const resEmpty = responseCase('empty_body_204', reqPost, { status: 204, timestamp: T0 + 1, dataJson: 'null' });
 
@@ -385,7 +385,7 @@ const dlRes = responseCase('download_segment_1_descriptor', reqSegment, {
   status: 200,
   timestamp: T0 + 1,
   file: {
-    name: 'relatório final.pdf',
+    name: 'résumé final.pdf',
     type: 'application/pdf',
     size: dlSize,
     segment: 1,

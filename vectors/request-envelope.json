@@ -15,9 +15,9 @@
       "method": "POST",
       "path": "/api/v1/notes",
       "query": "",
-      "data_json": "{\"title\":\"Ação à noite\",\"tags\":[\"a/b\",\"c\"],\"amount\":12.5,\"empty\":\"\",\"none\":null}",
-      "plaintext": "{\"v\":\"sealcomms-v1\",\"method\":\"POST\",\"path\":\"/api/v1/notes\",\"query\":\"\",\"minute\":\"29932594\",\"data\":{\"title\":\"Ação à noite\",\"tags\":[\"a/b\",\"c\"],\"amount\":12.5,\"empty\":\"\",\"none\":null}}",
-      "payload": "8Pn8lLSJZCIajQrzZqkbqM3FjUWqRsi3hVxz06rj8pzGoro9PNOe1iTWtBg90WXbOm2X93y2CiQxOvuRJ/Qc91U5H9qoo1iPwG3GieiEs1rTyTCVM9n6L5niarXHX2TP5805gBF6i7NS/+ATKSrEmJw1nr0KORXhnDXquDJMtTf521j8593ToD3YmzsjP6te7Xhto/rPeSFAJyvIps1+E1Fxbr7aDadohv1F8Yz1rs7o+/r59I8hk64+wpy8VN8rEeQcRSpzYeZR3RSCsbitFUBgfqfaMhjgOF//DIk="
+      "data_json": "{\"title\":\"Café crème – naïve\",\"tags\":[\"a/b\",\"c\"],\"amount\":12.5,\"empty\":\"\",\"none\":null}",
+      "plaintext": "{\"v\":\"sealcomms-v1\",\"method\":\"POST\",\"path\":\"/api/v1/notes\",\"query\":\"\",\"minute\":\"29932594\",\"data\":{\"title\":\"Café crème – naïve\",\"tags\":[\"a/b\",\"c\"],\"amount\":12.5,\"empty\":\"\",\"none\":null}}",
+      "payload": "8Pn8lLSJZCIajQrzZqkbqM3FjUWqRsi3uPgv3c/FxVQWYzJHlxmahSTWtBg90WXbOm2X93y2CiQxOvuRJ/Qc91U5H9qoo1iPwG3GieiEs1rTyTCVM9n6L5niarXHX2TP5805gBF6i7NS/+ATKSrEmJw1nr0KORXhnDXquDJMtTf521j8593ToD3YmzsjP6te7XhtoVgOeSsPZJqrLs50WseU37KWGAWgg7pdhozg4Mu59eLB9LMi0+1/j4rwfdEzQbtdBWglJrEQm0OVp7jqVBJ6aOuFMgCib138H5Gn1X/iu2DRtw=="
     },
     {
       "name": "get_with_query",
@@ -70,16 +70,16 @@
       "files": {
         "f0": {
           "field": "attachments[]",
-          "name": "relatório.pdf",
+          "name": "résumé.pdf",
           "type": "application/pdf",
           "size": 100,
           "prefix": "WvAhsg3oiDdv1VxbOrM1FA==",
           "block_size": 65536
         }
       },
-      "data_json": "{\"description\":\"Anexo\"}",
-      "plaintext": "{\"v\":\"sealcomms-v1\",\"method\":\"POST\",\"path\":\"/api/v1/notes/7/attachments\",\"query\":\"\",\"minute\":\"29932594\",\"files\":{\"f0\":{\"field\":\"attachments[]\",\"name\":\"relatório.pdf\",\"type\":\"application/pdf\",\"size\":100,\"prefix\":\"WvAhsg3oiDdv1VxbOrM1FA==\",\"block_size\":65536}},\"data\":{\"description\":\"Anexo\"}}",
-      "payload": "+v5C2lr4LLGdUKfyWynmSuBzdrKfYeWKP5fpqJYrDU4tEl/Wg1Gc/yNjRzM8ZCX37yTySbo16YrN0U0/0GSaGySUxD0Q2f1PQETmJN9cPqXC0GFDJRgWCbnxluS5K4QutcVNPzAFPUXBA7GTj0jRQ1aeNSPKOFnuzhW+009AgKBNQYqClZ59a2cmhMqjcXdkxBwgTL0gWpsI1IjolPE8tsyEyrIpyCAgGTrxXR2hxmgH9OMz2Lus0fI3gDAlrOxKjP3PfJIbya/M49KF7C1Y5yWQIwtKuzrEkgIJvgPYDp4s/Fd22I8zg2h83mBBse1HDhNn/uHlLWIF7dNUMs4NbdDoXZM+cVFUlVj5aY/DEouwzQa524YZFZVJoqdfmiQfN5Iz48SegKYFpdS2qukbuWpOYcgWT0nkEogWBHDfLZwH1J90Ms5oPQkoZQ=="
+      "data_json": "{\"description\":\"Attachment\"}",
+      "plaintext": "{\"v\":\"sealcomms-v1\",\"method\":\"POST\",\"path\":\"/api/v1/notes/7/attachments\",\"query\":\"\",\"minute\":\"29932594\",\"files\":{\"f0\":{\"field\":\"attachments[]\",\"name\":\"résumé.pdf\",\"type\":\"application/pdf\",\"size\":100,\"prefix\":\"WvAhsg3oiDdv1VxbOrM1FA==\",\"block_size\":65536}},\"data\":{\"description\":\"Attachment\"}}",
+      "payload": "+v5C2lr4LLGdUKfyWynmSuBzdrKfYeWKf3+2JYT+ijfw3F1IucNvsCNjRzM8ZCX37yTySbo16YrN0U0/0GSaGySUxD0Q2f1PQETmJN9cPqXC0GFDJRgWCbnxluS5K4QutcVNPzAFPUXBA7GTj0jRQ1aeNSPKOFnuzhW+009AgKBNQYqClZ59a2cmhMqjcXdkxBwgTL0gWpsI1IjolPE8tsyEyrIpyCAgGTrxXR2hxmgH9OMz2Lus0fI3gDAlrOxKKjjdfTxrEujTqcTDpi0AvCGMcVRK4GjVjhsGthTQFZls4hxgnsUz3CN10jgeoudGEgE7rvTxIXxOr9M5ZtgTX9+oVckVfGMBtRHNXp/BUYDAtnqmyoZXW5hGpptHrC0Tb80n7MeYg+hO9Iv+6fkb7zEXeddRWE/lGIoLHWvYYMgHr8lBPch4P047bAjj7Q=="
     },
     {
       "name": "download_segment_1",
