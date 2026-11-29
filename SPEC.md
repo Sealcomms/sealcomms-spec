@@ -1,6 +1,6 @@
 # Sealcomms protocol specification — `sealcomms-v1`
 
-Status: draft 1.4.3 (2026-11-29)
+Status: draft 1.4.3 (2026-11-29, §12.3 aligned with the reference core)
 
 Sealcomms is an application-layer, end-to-end encrypted transport between a **browser client**, an optional **BFF** (backend-for-frontend) and an **API server**. Request and response contents are sealed in the browser and opened only by the API (and vice versa); proxies, the BFF, logs and browser developer tools see ciphertext.
 
@@ -1144,7 +1144,7 @@ The context MUST NOT contain keys, tokens, nonces, payloads, decrypted bodies, f
 | `window_expired` | low | no | `window_expired` |
 | `missing_key` | low | no | `missing_key` |
 | `segment_out_of_range` | low | no | `segment_out_of_range` |
-| `incident_state_unavailable` | medium | no | No private location for incident state could be used; the library falls back to per-process memory (12.3). Raised once per process |
+| `incident_state_unavailable` | medium | no | No private location for incident state could be used; the library falls back to per-process memory (12.3). Raised on each start-up that falls back (every request under PHP-FPM) |
 
 State incidents are raised by every failing occurrence and cleared by the recovery signal; the host decides when a recovery is stable. The library emits `clear` only for `replay_store_unavailable`. Configuration is fixed for a process, so the library never emits `misconfigured`/`clear`: the host clears it, for example when a correctly configured process starts.
 
@@ -1158,9 +1158,9 @@ State incidents are raised by every failing occurrence and cleared by the recove
   1. an explicitly configured directory;
   2. `$XDG_RUNTIME_DIR/sealcomms`;
   3. `$HOME/.cache/sealcomms`;
-  4. a directory in the system temp dir named `sealcomms-<hex(HMAC-SHA256(key = K, msg = UTF8(uid || ":" || scope)))[0..32]>`, with `K = BLAKE2b-256(key = transport_secret, msg = ASCII("sealcomms-v1/incident-state"))` and `scope` an application identifier, so the name is not guessable by other local users.
+  4. a directory in the system temp dir named `sealcomms-<uid>-<hex(HMAC-SHA256(key = K, msg = UTF8(uid || ":" || scope)))[0..24]>`, with `scope` an application identifier, so the name is not guessable by other local users. The reference core uses the raw transport secret as `K`; new implementations SHOULD use a label-derived key instead, `K = BLAKE2b-256(key = transport_secret, msg = ASCII("sealcomms-v1/incident-state"))` (the directory name is only a local convention, so both choices interoperate).
 
-  A candidate is usable only if it is (or can be created as) a directory owned by the process user with mode `0700`, and is not a symlink. If none is usable, keep incident state in per-process memory and raise `incident_state_unavailable` once per process.
+  A candidate is usable only if it is (or can be created as) a directory owned by the process user with mode `0700`, and is not a symlink. If none is usable, keep incident state in per-process memory and raise `incident_state_unavailable` on each server start-up that falls back (under PHP-FPM, which keeps no state between requests, that is effectively every request).
 - Run an independent watchdog on the nonce store (ping every 30 s, open after two consecutive failures) and audit it (persistence enabled, eviction policy `noeviction`).
 
 ---
