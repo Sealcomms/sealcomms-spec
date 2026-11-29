@@ -1,0 +1,130 @@
+{
+  "spec": "sealcomms-v1",
+  "file": "file-blocks.json",
+  "construction": "file_key = BLAKE2b-256(key=minute_key, msg=\"sealcomms-v1/file/\" || prefix[16]); block_i = XSalsa20-Poly1305(file_key, prefix || u64be(i), flag || data)",
+  "spec_section": "9",
+  "cases": [
+    {
+      "name": "upload_100_bytes",
+      "purpose": "multipart_upload part f0 of request case multipart_upload",
+      "minute_key_hex": "7da569da90eb23867e34aee037e7d99f913379fc979bcf894145ab3a7539d1ce",
+      "prefix_b64": "WvAhsg3oiDdv1VxbOrM1FA==",
+      "file_key_hex": "7d49a2f1c597dd8d888b0a35c1ce4aa93dba153347becf28b26aa242f2ffc624",
+      "block_size": 65536,
+      "first_block": 0,
+      "final": true,
+      "plaintext": {
+        "pattern": "byte[i] = (i*31 + 7 + seed) & 0xff",
+        "length": 100,
+        "seed": 0
+      },
+      "plaintext_sha256": "c22e490daa445fb2fba44278c022df135310fd278cabca4ad7919eddcccd1dce",
+      "plain_length": 100,
+      "block_count": 1,
+      "wire_length": 117,
+      "first_block_nonce_hex": "5af021b20de888376fd55c5b3ab335140000000000000000",
+      "wire_hex": "00ee5d91b2afbabc817ed6a9279bf5f271112310d34d87e3475dbe687c280444ec66369cd349ef719b0d29f3a080660f1bb9e3c9a8d68d28c1f8f08d408a1c6ecf4b84ab2bab17688925ff222461656d71819d6f3d917f55a0439eb6a35c677fab5449ceaf5cb2a00860ed79e6dad37219d7ea501f",
+      "wire_sha256": "da2e143737194e02adaf1891f3a6213686e2b56c6032a10d2cd0debf7632e7f4"
+    },
+    {
+      "name": "empty_file",
+      "purpose": "an empty file is one final block with no data",
+      "minute_key_hex": "7da569da90eb23867e34aee037e7d99f913379fc979bcf894145ab3a7539d1ce",
+      "prefix_b64": "aD6UH7Z7jsActgnnk8XQDw==",
+      "file_key_hex": "6ae994ac37072710df2cb780dad05db6fbbf7e344c3a8bcd629c23baf2a3a8fb",
+      "block_size": 65536,
+      "first_block": 0,
+      "final": true,
+      "plaintext": {
+        "pattern": "empty",
+        "length": 0,
+        "seed": 0
+      },
+      "plaintext_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "plain_length": 0,
+      "block_count": 1,
+      "wire_length": 17,
+      "first_block_nonce_hex": "683e941fb67b8ec01cb609e793c5d00f0000000000000000",
+      "wire_hex": "bc41147105591916450ba4fa6892ba9043",
+      "wire_sha256": "61f3b320c0de2ba4e473793484dabf8ae2a4b215f284036cc31ccf1522ce26c7"
+    },
+    {
+      "name": "download_segment_0",
+      "purpose": "segment 0 of a 2-segment download (not final, 16 full blocks)",
+      "minute_key_hex": "7da569da90eb23867e34aee037e7d99f913379fc979bcf894145ab3a7539d1ce",
+      "prefix_b64": "jhPcE+P4KN+Paac5a8RVDQ==",
+      "file_key_hex": "3d27bbe04c83ab9b4a24ac6580f570ee278a6b6fa922dccd53d48f90fdf28b2b",
+      "block_size": 65536,
+      "first_block": 0,
+      "final": false,
+      "plaintext": {
+        "pattern": "byte[i] = (i*31 + 7 + seed) & 0xff",
+        "length": 1118576,
+        "seed": 3,
+        "range": [
+          0,
+          1048576
+        ]
+      },
+      "plaintext_sha256": "2e7e57c7598390d79783a4dc5c4295a911e9b05fd56b815ab5a1c7a235a48105",
+      "plain_length": 1048576,
+      "block_count": 16,
+      "wire_length": 1048848,
+      "first_block_nonce_hex": "8e13dc13e3f828df8f69a7396bc4550d0000000000000000",
+      "first_wire_block_head_hex": "5d561eafe631801d2fb39bbe4d045c5c5a1181ce6a28a8d79564f4542811fafe6f22fa581bfce3a5c872d5425313d83b",
+      "first_wire_block_sha256": "4e0c0869b61f54ca4d9d2ca9df6f0816b38056e46b007d63a5c7d21f77e9cc09",
+      "last_wire_block_sha256": "257ad2e05914fc6ae2e7026dd3b3a9a5eda74032f95f55e394cdd0d1babfde97",
+      "wire_sha256": "ec842775dfe5c8bf36db9ced1062547289b715cd9b40ed668485e0dd4a95d444"
+    },
+    {
+      "name": "download_segment_1",
+      "purpose": "segment 1 (final) of the same download; descriptor in response case download_segment_1_descriptor",
+      "minute_key_hex": "7da569da90eb23867e34aee037e7d99f913379fc979bcf894145ab3a7539d1ce",
+      "prefix_b64": "vUlq0gj4dKxu7T93go55sQ==",
+      "file_key_hex": "ede6e84a8fb31b5e392b68135052d96f8df2bc287effb763a7efdc8753713a47",
+      "block_size": 65536,
+      "first_block": 16,
+      "final": true,
+      "plaintext": {
+        "pattern": "byte[i] = (i*31 + 7 + seed) & 0xff",
+        "length": 1118576,
+        "seed": 3,
+        "range": [
+          1048576,
+          1118576
+        ]
+      },
+      "plaintext_sha256": "9f53e9509d5ef542b1cf5ee1feab118ddd58ef88984a8130dab96c1a4657c60a",
+      "plain_length": 70000,
+      "block_count": 2,
+      "wire_length": 70034,
+      "first_block_nonce_hex": "bd496ad208f874ac6eed3f77828e79b10000000000000010",
+      "first_wire_block_head_hex": "dfb5cb406a0703f662b32ce0526b6341f05d13f312691d817f4ee8252fcfddee9cc0041c0420bb4cd04749aefb3a4a12",
+      "first_wire_block_sha256": "c91355dc73829107c2657ec8a228e7d95e810b8baf038d787e016b6e4323dfe3",
+      "last_wire_block_sha256": "85222f8763724e36e226627a457644e4a1a68ecca3f3a2450cdae2929a8571ab",
+      "wire_sha256": "b3714619a70c664466d566c4db1cd9b0f0adea4a284c81930208c14522786539"
+    },
+    {
+      "name": "compact_block_size_64",
+      "purpose": "primitive check with block_size 64 (v1 traffic always uses 65536); 150 bytes = 3 blocks",
+      "minute_key_hex": "7da569da90eb23867e34aee037e7d99f913379fc979bcf894145ab3a7539d1ce",
+      "prefix_b64": "aD6UH7Z7jsActgnnk8XQDw==",
+      "file_key_hex": "6ae994ac37072710df2cb780dad05db6fbbf7e344c3a8bcd629c23baf2a3a8fb",
+      "block_size": 64,
+      "first_block": 5,
+      "final": true,
+      "plaintext": {
+        "pattern": "byte[i] = (i*31 + 7 + seed) & 0xff",
+        "length": 150,
+        "seed": 9
+      },
+      "plaintext_sha256": "45172d973d5a7b6a80c828e0714f7ba03e944e919b4c60906485bf4a6c936c1c",
+      "plain_length": 150,
+      "block_count": 3,
+      "wire_length": 201,
+      "first_block_nonce_hex": "683e941fb67b8ec01cb609e793c5d00f0000000000000005",
+      "wire_hex": "b223ef244e5c89c86c4e092cc980f518ded1ce5a5b0cb221a95564dbe9791166b32cf921ea846c775275ee6e85fa8fa1e65d24978fde8f662c28dd5701002185da6ce4e7438288eb578f5d6e10d7d1653b5e8d6d25060530ba5086f16388f17aac18ce152516f9e16bf78b4e069084b696179cf286585d21dd45bc9014d85f926bbf81f671e942c78bfd15e4c2b003dfe480e7ca81c019ee9488f8978ac3fbf52c0568c3b9adbc1f0885807d826f65b3694f3a7503be947315215ee922d796baacb0c0e6f5c58f2f62",
+      "wire_sha256": "78a1411251507a0a5654f8d1cfe80bc64e33a2c2247c3602e0c0dd91290ae217"
+    }
+  ]
+}

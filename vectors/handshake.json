@@ -1,0 +1,37 @@
+{
+  "spec": "sealcomms-v1",
+  "file": "handshake.json",
+  "construction": "Ed25519 detached signature over \"sealcomms-v1\\nhandshake\\n{id}\\n{public_key}\\n{expires_at}\\n{audience}\"",
+  "spec_section": "6.4",
+  "issued_at": "2026-11-29T12:34:56Z",
+  "cases": [
+    {
+      "name": "handshake_default_port",
+      "signing_secret_key_b64": "rQ7RNbEaAmD9deYYOMlly7YDF0tRlGiOo0AGRmLiGIRb3qXZ3kxL4BtUDCictn3Do1lcFQEVXVAcKwCkZ+U2YA==",
+      "handshake": {
+        "id": "BLzufwGks-XpKF0XGTMrUJrxPm_SwO1jEgFLI_RlN9E",
+        "public_key": "mxaePp+cSIICygKH5/7MAyqqQErpYcvtECmsHNg/bgo=",
+        "expires_at": "2026-11-29T12:36:56Z",
+        "signing_key_id": "318550cabb36a258",
+        "signature": "oFM9hYsd8zqklLXWTC8VhnIRNk4pFazU21aslyYd8o/pzmWzq9pOBc1LDrlLuUwoHh7Q8fsiPidKxPr9PKXfDg=="
+      },
+      "audience": "app.example.test",
+      "message": "sealcomms-v1\nhandshake\nBLzufwGks-XpKF0XGTMrUJrxPm_SwO1jEgFLI_RlN9E\nmxaePp+cSIICygKH5/7MAyqqQErpYcvtECmsHNg/bgo=\n2026-11-29T12:36:56Z\napp.example.test",
+      "message_hex": "7365616c636f6d6d732d76310a68616e647368616b650a424c7a756677476b732d58704b46305847544d72554a7278506d5f53774f316a4567464c495f526c4e39450a6d78616550702b635349494379674b48352f374d41797171514572705963767445436d73484e672f62676f3d0a323032362d31312d32395431323a33363a35365a0a6170702e6578616d706c652e74657374"
+    },
+    {
+      "name": "handshake_custom_port",
+      "signing_secret_key_b64": "rQ7RNbEaAmD9deYYOMlly7YDF0tRlGiOo0AGRmLiGIRb3qXZ3kxL4BtUDCictn3Do1lcFQEVXVAcKwCkZ+U2YA==",
+      "handshake": {
+        "id": "BLzufwGks-XpKF0XGTMrUJrxPm_SwO1jEgFLI_RlN9E",
+        "public_key": "mxaePp+cSIICygKH5/7MAyqqQErpYcvtECmsHNg/bgo=",
+        "expires_at": "2026-11-29T12:36:56Z",
+        "signing_key_id": "318550cabb36a258",
+        "signature": "7ADCyGig+87A5Tzk6Ru8TeqFYMmJQFefE/dYrP+rQsB52mYajFTBBEX6r2OxPWfIHeW7XDLftCdxLZ+E2mfBDQ=="
+      },
+      "audience": "app.example.test:8443",
+      "message": "sealcomms-v1\nhandshake\nBLzufwGks-XpKF0XGTMrUJrxPm_SwO1jEgFLI_RlN9E\nmxaePp+cSIICygKH5/7MAyqqQErpYcvtECmsHNg/bgo=\n2026-11-29T12:36:56Z\napp.example.test:8443",
+      "message_hex": "7365616c636f6d6d732d76310a68616e647368616b650a424c7a756677476b732d58704b46305847544d72554a7278506d5f53774f316a4567464c495f526c4e39450a6d78616550702b635349494379674b48352f374d41797171514572705963767445436d73484e672f62676f3d0a323032362d31312d32395431323a33363a35365a0a6170702e6578616d706c652e746573743a38343433"
+    }
+  ]
+}

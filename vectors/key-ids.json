@@ -1,0 +1,39 @@
+{
+  "spec": "sealcomms-v1",
+  "file": "key-ids.json",
+  "construction": "key_id = lowercase hex of the first 8 bytes of SHA-256(raw 32-byte public key)",
+  "spec_section": "6.3",
+  "cases": [
+    {
+      "name": "transport_key",
+      "kind": "x25519",
+      "secret_key_b64": "zo5IGvW4hsvbD0QTDXpPT+YJMPoZeCAB4AZriLwM9U0=",
+      "public_key_b64": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
+      "key_id": "7701d26e3d766896"
+    },
+    {
+      "name": "signing_current",
+      "kind": "ed25519",
+      "seed_hex": "ad0ed135b11a0260fd75e61838c965cbb603174b5194688ea340064662e21884",
+      "secret_key_b64": "rQ7RNbEaAmD9deYYOMlly7YDF0tRlGiOo0AGRmLiGIRb3qXZ3kxL4BtUDCictn3Do1lcFQEVXVAcKwCkZ+U2YA==",
+      "public_key_b64": "W96l2d5MS+AbVAwonLZ9w6NZXBUBFV1QHCsApGflNmA=",
+      "key_id": "318550cabb36a258"
+    },
+    {
+      "name": "signing_next",
+      "kind": "ed25519",
+      "seed_hex": "6eb49332c48308839b95bc0e2b32d77afd9d712c071bb926dd8ae5cb271a7455",
+      "secret_key_b64": "brSTMsSDCIOblbwOKzLXev2dcSwHG7km3YrlyycadFVCGRRlh2efYVACGMpzkUqKnwXRcKDg3lyC6U7BQHaS8g==",
+      "public_key_b64": "QhkUZYdnn2FQAhjKc5FKip8F0XCg4N5cgulOwUB2kvI=",
+      "key_id": "4c67a033b42414eb"
+    },
+    {
+      "name": "signing_rogue_not_pinned",
+      "kind": "ed25519",
+      "seed_hex": "aed2b1bf4c154baac82eec7d239cf15a5923e4fbdfb21072ed389913438fe2e6",
+      "secret_key_b64": "rtKxv0wVS6rILux9I5zxWlkj5PvfshBy7TiZE0OP4ubKxlQpJXMwgjnLU0/JQZJdEk692tdVGSkYZdX1w1oG9g==",
+      "public_key_b64": "ysZUKSVzMII5y1NPyUGSXRJOvdrXVRkpGGXV9cNaBvY=",
+      "key_id": "6e1c4584ebdc5e07"
+    }
+  ]
+}

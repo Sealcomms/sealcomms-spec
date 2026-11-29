@@ -1,0 +1,17 @@
+{
+  "spec": "sealcomms-v1",
+  "file": "binding.json",
+  "construction": "shared = X25519(sk, pk); binding = BLAKE2b-256(key=shared, msg=\"sealcomms-v1/binding\" || client_public || server_ephemeral_public)",
+  "spec_section": "6.6",
+  "cases": [
+    {
+      "name": "login_binding",
+      "client_secret_hex": "9813d10f0cbaa9c473232e37d33605a5a8d54bb4f770bb8d1fc91fe6234a9ec2",
+      "client_public_b64": "QknD9qWKVngA5R/4R9i2Vi0HgNib2RrofJWZ28dOaTQ=",
+      "server_ephemeral_secret_hex": "333cd93c0c14436e805909214dffa9b79f02bb41b2723932db60deae58aa15a3",
+      "server_ephemeral_public_b64": "mxaePp+cSIICygKH5/7MAyqqQErpYcvtECmsHNg/bgo=",
+      "shared_hex": "177362aa6bdc6f5b5f3777ba9ae68718309abe72817df6c3abe5b412bee81b47",
+      "binding_hex": "3f272852ef96e12abb3857783ae704158c6f71c2c5aee262a699867623574f4d"
+    }
+  ]
+}

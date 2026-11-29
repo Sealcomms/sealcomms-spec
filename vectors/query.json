@@ -1,0 +1,127 @@
+{
+  "spec": "sealcomms-v1",
+  "file": "query.json",
+  "construction": "split on \"&\", drop empty parts, split at first \"=\", \"+\" -> space, percent-decode bytes, sort by (name, value) bytes",
+  "spec_section": "7.3",
+  "cases": [
+    {
+      "name": "empty",
+      "query": "",
+      "normalized": []
+    },
+    {
+      "name": "order_insensitive",
+      "query": "b=2&a=1",
+      "normalized": [
+        [
+          "a",
+          "1"
+        ],
+        [
+          "b",
+          "2"
+        ]
+      ]
+    },
+    {
+      "name": "duplicates_kept",
+      "query": "tag=x&tag=a",
+      "normalized": [
+        [
+          "tag",
+          "a"
+        ],
+        [
+          "tag",
+          "x"
+        ]
+      ]
+    },
+    {
+      "name": "brackets_encoded",
+      "query": "filter%5Bstatus%5D=open",
+      "normalized": [
+        [
+          "filter[status]",
+          "open"
+        ]
+      ]
+    },
+    {
+      "name": "plus_is_space",
+      "query": "q=a+b%20c",
+      "normalized": [
+        [
+          "q",
+          "a b c"
+        ]
+      ]
+    },
+    {
+      "name": "flag_without_value",
+      "query": "debug&x=",
+      "normalized": [
+        [
+          "debug",
+          ""
+        ],
+        [
+          "x",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "empty_parts_dropped",
+      "query": "&&a=1&",
+      "normalized": [
+        [
+          "a",
+          "1"
+        ]
+      ]
+    },
+    {
+      "name": "invalid_escape_literal",
+      "query": "p=%zz%4",
+      "normalized": [
+        [
+          "p",
+          "%zz%4"
+        ]
+      ]
+    },
+    {
+      "name": "value_with_equals",
+      "query": "k=a=b",
+      "normalized": [
+        [
+          "k",
+          "a=b"
+        ]
+      ]
+    }
+  ],
+  "equal": [
+    {
+      "a": "b=2&a=1",
+      "b": "a=1&b=2",
+      "equal": true
+    },
+    {
+      "a": "a=1",
+      "b": "a=1&a=1",
+      "equal": false
+    },
+    {
+      "a": "q=a+b",
+      "b": "q=a%20b",
+      "equal": true
+    },
+    {
+      "a": "a=1",
+      "b": "a=2",
+      "equal": false
+    }
+  ]
+}

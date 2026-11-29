@@ -1,0 +1,92 @@
+{
+  "spec": "sealcomms-v1",
+  "file": "details.json",
+  "construction": "Ed25519 detached signature over \"sealcomms-v1\\ndetails\\n{state}\\n{key_id}\\n{public_key}\\n{signed_at}\\n{audience}\"",
+  "spec_section": "6.5",
+  "cases": [
+    {
+      "name": "details_secure",
+      "signing_secret_key_b64": "rQ7RNbEaAmD9deYYOMlly7YDF0tRlGiOo0AGRmLiGIRb3qXZ3kxL4BtUDCictn3Do1lcFQEVXVAcKwCkZ+U2YA==",
+      "audience": "app.example.test",
+      "message": "sealcomms-v1\ndetails\nsecure\n7701d26e3d766896\nmDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=\n2026-11-29T12:34:56Z\napp.example.test",
+      "message_hex": "7365616c636f6d6d732d76310a64657461696c730a7365637572650a373730316432366533643736363839360a6d4471584255466935374e58342b64676b6f334b6a704d727778305076797a664c565077456150557733633d0a323032362d31312d32395431323a33343a35365a0a6170702e6578616d706c652e74657374",
+      "response": {
+        "sealcomms": {
+          "version": "sealcomms-v1",
+          "state": "secure",
+          "server_time": "2026-11-29T12:34:56Z",
+          "key_id": "7701d26e3d766896",
+          "public_key": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
+          "signing_key_id": "318550cabb36a258",
+          "signing_keys": [
+            "W96l2d5MS+AbVAwonLZ9w6NZXBUBFV1QHCsApGflNmA=",
+            "QhkUZYdnn2FQAhjKc5FKip8F0XCg4N5cgulOwUB2kvI="
+          ],
+          "params": {
+            "block_size": 65536,
+            "segment_size": 4194304,
+            "parallel_segments": 2,
+            "window_minutes": 1,
+            "nonce_bytes": 24,
+            "replay_ttl": 180
+          },
+          "statement": {
+            "state": "secure",
+            "key_id": "7701d26e3d766896",
+            "public_key": "mDqXBUFi57NX4+dgko3KjpMrwx0PvyzfLVPwEaPUw3c=",
+            "signed_at": "2026-11-29T12:34:56Z",
+            "audience": "app.example.test",
+            "signing_key_id": "318550cabb36a258",
+            "signature": "E2CegO7GXHOvoZqxt8cqE9x90HPSRIxh0wTTW4AVY/sFVJl/fl6rEI4t6nzPbHhar6RODz/CxE+XcmACjQzXDg=="
+          }
+        }
+      }
+    },
+    {
+      "name": "details_plain",
+      "signing_secret_key_b64": "rQ7RNbEaAmD9deYYOMlly7YDF0tRlGiOo0AGRmLiGIRb3qXZ3kxL4BtUDCictn3Do1lcFQEVXVAcKwCkZ+U2YA==",
+      "audience": "app.example.test",
+      "message": "sealcomms-v1\ndetails\nplain\n\n\n2026-11-29T12:34:56Z\napp.example.test",
+      "message_hex": "7365616c636f6d6d732d76310a64657461696c730a706c61696e0a0a0a323032362d31312d32395431323a33343a35365a0a6170702e6578616d706c652e74657374",
+      "response": {
+        "sealcomms": {
+          "version": "sealcomms-v1",
+          "state": "plain",
+          "server_time": "2026-11-29T12:34:56Z",
+          "statement": {
+            "state": "plain",
+            "key_id": "",
+            "public_key": "",
+            "signed_at": "2026-11-29T12:34:56Z",
+            "audience": "app.example.test",
+            "signing_key_id": "318550cabb36a258",
+            "signature": "q8QBeTvhaK+RmoMqQX7UVHQudWQF07feiVdiQyTeHS137xCGU4/o/xLmyYYECc2EMDwIdWKtmf/jX30eWqFrBA=="
+          }
+        }
+      }
+    },
+    {
+      "name": "details_misconfigured",
+      "signing_secret_key_b64": "rQ7RNbEaAmD9deYYOMlly7YDF0tRlGiOo0AGRmLiGIRb3qXZ3kxL4BtUDCictn3Do1lcFQEVXVAcKwCkZ+U2YA==",
+      "audience": "app.example.test",
+      "message": "sealcomms-v1\ndetails\nmisconfigured\n\n\n2026-11-29T12:34:56Z\napp.example.test",
+      "message_hex": "7365616c636f6d6d732d76310a64657461696c730a6d6973636f6e666967757265640a0a0a323032362d31312d32395431323a33343a35365a0a6170702e6578616d706c652e74657374",
+      "response": {
+        "sealcomms": {
+          "version": "sealcomms-v1",
+          "state": "misconfigured",
+          "server_time": "2026-11-29T12:34:56Z",
+          "statement": {
+            "state": "misconfigured",
+            "key_id": "",
+            "public_key": "",
+            "signed_at": "2026-11-29T12:34:56Z",
+            "audience": "app.example.test",
+            "signing_key_id": "318550cabb36a258",
+            "signature": "rROUHMfE9fzmsy7DRgfhVlgMD5XaoHXA/t+ltlAB6KtxoLxcHWrrcz7S8MiqWHS5ONySdiayx55ccBuNUi++DA=="
+          }
+        }
+      }
+    }
+  ]
+}

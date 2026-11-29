@@ -1,0 +1,39 @@
+{
+  "spec": "sealcomms-v1",
+  "file": "minute.json",
+  "construction": "minute = decimal floor(unix_seconds / 60); minute_key = BLAKE2b-256(key=binding, msg=\"sealcomms-v1/minute/\" || minute)",
+  "spec_section": "6.7",
+  "binding_hex": "3f272852ef96e12abb3857783ae704158c6f71c2c5aee262a699867623574f4d",
+  "cases": [
+    {
+      "timestamp": 1795955696,
+      "time": "2026-11-29T12:34:56Z",
+      "minute": "29932594",
+      "minute_key_hex": "7da569da90eb23867e34aee037e7d99f913379fc979bcf894145ab3a7539d1ce"
+    },
+    {
+      "timestamp": 1795955636,
+      "time": "2026-11-29T12:33:56Z",
+      "minute": "29932593",
+      "minute_key_hex": "d148f351b1e82ef99456dc52175f57b72d277d2d69acecd930f165fbbfa79245"
+    },
+    {
+      "timestamp": 1795955756,
+      "time": "2026-11-29T12:35:56Z",
+      "minute": "29932595",
+      "minute_key_hex": "704c8bae9055fd5dd9011fd6b4ff723883dd11d27ddd327c4770158535af6b07"
+    },
+    {
+      "timestamp": 1767225600,
+      "time": "2026-01-01T00:00:00Z",
+      "minute": "29453760",
+      "minute_key_hex": "bc7a69bc94ad28d9003acd13b3d5436678f51c4889f004d6740175168fdbe744"
+    },
+    {
+      "timestamp": 1767225659,
+      "time": "2026-01-01T00:00:59Z",
+      "minute": "29453760",
+      "minute_key_hex": "bc7a69bc94ad28d9003acd13b3d5436678f51c4889f004d6740175168fdbe744"
+    }
+  ]
+}

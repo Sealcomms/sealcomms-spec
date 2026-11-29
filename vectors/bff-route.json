@@ -1,0 +1,38 @@
+{
+  "spec": "sealcomms-v1",
+  "file": "bff-route.json",
+  "construction": "signature = base64(HMAC-SHA256(secret, client \"\\n\" route \"\\n\" UPPER(method) \" \" api_path \"\\n\" minute \"\\n\" nonce_b64))",
+  "spec_section": "6.10",
+  "secrets": {
+    "web": "web-bff-secret-0123456789abcdef-0123456789",
+    "admin": "admin-bff-secret-fedcba9876543210-98765432"
+  },
+  "cases": [
+    {
+      "name": "web_put_via_post",
+      "client": "web",
+      "secret": "web-bff-secret-0123456789abcdef-0123456789",
+      "route": "POST /bff/notes/7",
+      "api_method": "put",
+      "api_path": "/api/v1/notes/7",
+      "timestamp": 1795955696,
+      "minute": "29932594",
+      "nonce_b64": "8Pn8lLSJZCIajQrzZqkbqM3FjUWqRsi3",
+      "string_to_sign": "web\nPOST /bff/notes/7\nPUT /api/v1/notes/7\n29932594\n8Pn8lLSJZCIajQrzZqkbqM3FjUWqRsi3",
+      "signature": "2xgSemp86cfk8Oo+cpg5tF6NaEmw7uUoIx3FH+ZGhI4="
+    },
+    {
+      "name": "admin_get",
+      "client": "admin",
+      "secret": "admin-bff-secret-fedcba9876543210-98765432",
+      "route": "GET /admin/notes",
+      "api_method": "GET",
+      "api_path": "/api/v1/notes",
+      "timestamp": 1795955696,
+      "minute": "29932594",
+      "nonce_b64": "ryrQKISRqGAkapyDNbmGxh8cn8LtoxFO",
+      "string_to_sign": "admin\nGET /admin/notes\nGET /api/v1/notes\n29932594\nryrQKISRqGAkapyDNbmGxh8cn8LtoxFO",
+      "signature": "YnsHuXfD3xBC7uyDlgTsxsWaTGEZYNiVHRIaGunEpO0="
+    }
+  ]
+}
