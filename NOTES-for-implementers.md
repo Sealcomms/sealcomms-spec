@@ -21,7 +21,7 @@ All packages are written from this specification and the vectors only. Every pac
 
 - Service provider, config file mapping the `SEALCOMMS_*` variables, route registration for the four endpoints (paths configurable).
 - Middleware wrapping the core for Laravel requests, including the input re-normalization of 7.6 through the framework's own string-trimming and empty-to-null middleware with the `password_fields` exceptions.
-- Nonce store on a configured cache store (Redis reference) with `add` / `put` / atomic `take`.
+- Nonce store on a dedicated Redis connection named `sealcomms` (not the cache, session or queue connection) with `add` / `put` / atomic `take`, `identity()` and `evictionPolicy()`.
 - Trusted proxies wiring from `SEALCOMMS_TRUSTED_PROXIES`.
 - Options `SEALCOMMS_REQUIRE_ROUTE_SIGNATURE` (default off, `403 route_signature_required`), `SEALCOMMS_SKEW_PROBE_MINUTES` (default 10) and `SEALCOMMS_SIGNING_PREVIOUS_PUBLIC_KEY` (rotation, 13.6).
 - Session binding adapter for Sanctum personal access tokens (binding stored encrypted in a column of the token row) and a contract for other guards.
@@ -40,7 +40,7 @@ Exports (the client is also exported at the package root; `/sw` is an alias of `
 
 ### `@santosalan/sealcomms-nuxt` — Nuxt module (`sealcomms-nuxt`)
 
-- Module options mapped to runtime config: public (`apiBase`, `pinnedSigningKeys`, endpoint paths, route lists) and private (`bffClientId`, `bffSecret`).
+- Module options: `pinnedSigningKeys` is inlined into the client bundle at build time and is **not** a `NUXT_PUBLIC_*` run-time key unless `allowRuntimePins: true` (SPEC 2.4). Other options map to runtime config: public (`apiBase`, endpoint paths, route lists) and private (`bffClientId`, `bffSecret`, `trustForwardedHeaders`, `trustedProxies`).
 - `dev` mode bound to the Nuxt development build only.
 - Composable wrapping the client for `$fetch` / `useFetch`, plugin registering the download service worker under the configured scope, server middleware/utilities that sign BFF calls and proxy the details and handshake endpoints with `no-store` and the forwarded host.
 - Message keys of 8.8 resolved through the application's i18n; a default English message set is shipped.
@@ -59,14 +59,16 @@ Called synchronously, must not throw into the request path (exceptions are swall
 
 ```
 interface SessionBinding {
-  resolve(request): { sessionId: string, binding: bytes } | null   // null: no session or no usable binding
-  attach(sessionId: string, binding: bytes): void                   // called after a successful handshake-route action that created the session
+  resolve(request): { sessionId: string, binding: bytes, bffClient: string | null } | null   // null: no session or no usable binding
+  attach(sessionId: string, binding: bytes, bffClient: string | null): void                  // after a successful handshake-route action that created the session
+  confirm(request, sessionId: string): bool                         // after host authentication: the host used the same session (7.7)
   detach(sessionId: string): void                                   // logout / revocation
 }
 ```
 
 - Adapters store the binding encrypted at rest and treat a binding that cannot be decrypted as absent.
-- Expired or revoked sessions resolve to `null`.
+- Expired or revoked sessions resolve to `null`; a stored record without the `bffClient` field resolves to `null`.
+- `bffClient` is the verified BFF client id of the login request, or `null` for a direct login; the core refuses later requests through another client (`client_mismatch`).
 - The Sanctum adapter maps `sessionId` to the personal access token id and stores the binding beside the token; the login action obtains the binding from the request attribute set by the middleware and calls `attach`.
 - On the client side the equivalent contract stores `{binding, snapshot}` with the session token (8.6). The snapshot is `{state, key_id}` only; the signing key is not part of it, so signing-key rotation never ends a session (13.6).
 - Browser binding storage modes `auto` (default) / `wrapped` / `plain` (8.6.1): `wrapped` encrypts the binding at rest with a non-extractable AES-GCM key kept in IndexedDB. The binding itself cannot be a non-extractable `CryptoKey` in v1 because WebCrypto has no XSalsa20-Poly1305 or BLAKE2b.
@@ -79,16 +81,23 @@ interface NonceStore {
   put(key: string, value: string, ttlSeconds: int): void
   take(key: string): string | null               // atomic get-and-delete; only one concurrent caller gets the value
   isShared(): bool                               // used by the configured check
+  identity(): string                             // connection identity (driver, host, port, db index/path, user) for the dedication check
+  evictionPolicy(): string | null                // e.g. "noeviction"; null when the server refuses to tell
 }
 ```
 
-Every failure throws a store exception, which the core maps to `replay_store_unavailable`. Reference implementation: Redis (`SET NX EX`, `GETDEL`). An in-memory implementation exists for tests and reports `isShared() = false`.
+The store MUST be dedicated (13.4): the core compares `identity()` with the identities of the host's cache, session and queue stores supplied by the adapter, and in production refuses equality or an eviction policy other than `noeviction`. Every failure throws a store exception, which the core maps to `replay_store_unavailable`. Reference implementation: Redis (`SET NX EX`, `GETDEL`). An in-memory implementation exists for tests and reports `isShared() = false`.
 
 ### 2.4 Message keys (8.8)
 
 `sealcomms.unavailable`, `sealcomms.clock`, `sealcomms.session_ended`, `sealcomms.state_changed`, `sealcomms.throttled`, `sealcomms.file`, `sealcomms.download_unsupported`, `sealcomms.generic`, `sealcomms.close`. The client calls a host-provided `notify(key)` (debounced 3 s) and a `translate(key)` hook; libraries never hard-code user-facing text except an English fallback set.
 
 ### 2.5 Route configuration
+
+All lists use the pattern language of SPEC 4.6 (`/`-patterns for paths, others for route names; `*`, `**`, `{name}`).
+- `bff_routes` (server): per BFF client, allowed browser-route → API-route mappings (SPEC 7.3.1).
+- `published_exclusions` (server): browser-facing exclusions signed in the details answer (SPEC 8.5).
+- `response_headers` (server): host headers sealed into responses (SPEC 7.5).
 
 - `excludedRoutes` / `excluded_routes`: route-name or path globs outside the mechanism; must be identical on client and server.
 - `handshakeRoutes` / `handshake_routes`: routes that consume a handshake (login, password reset, …). Client lists use browser-facing paths (4.3).
