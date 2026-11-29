@@ -13,7 +13,7 @@
     "state_change": "client compares a verified details outcome with the session snapshot (8.6)",
     "segment_bounds": "server computes the segment of a download, or refuses it (9.5)",
     "manifest_check": "server checks envelope file fields against the carrier and parts (7.2.1, 9.3)",
-    "plain_allowed": "client decides whether a route may be sent in plain on SECURE (8.5)",
+    "plain_allowed": "client decides whether a route may be sent in plain on SECURE: path made relative to the apiBase path, then both lists must match (8.5)",
     "exclusions_cover": "server checks that published exclusions are covered by its exclusions (7.8)",
     "body_carrier": "client decides how a string body is sealed: data, raw body or refusal (8.5)"
   },
@@ -3020,6 +3020,7 @@
     {
       "name": "plain_allowed_both_lists",
       "kind": "plain_allowed",
+      "api_base": "https://app.example.test",
       "published": [
         "/api/v1/public/**",
         "/api/v1/webhooks/*"
@@ -3035,6 +3036,7 @@
     {
       "name": "plain_refused_not_published",
       "kind": "plain_allowed",
+      "api_base": "https://app.example.test",
       "published": [
         "/api/v1/public/**",
         "/api/v1/webhooks/*"
@@ -3050,6 +3052,7 @@
     {
       "name": "plain_refused_not_local",
       "kind": "plain_allowed",
+      "api_base": "https://app.example.test",
       "published": [
         "/api/v1/public/**",
         "/api/v1/webhooks/*"
@@ -3058,6 +3061,111 @@
       "path": "/api/v1/public/links",
       "expect": {
         "allowed": false
+      }
+    },
+    {
+      "name": "plain_base_prefix_stripped",
+      "kind": "plain_allowed",
+      "api_base": "https://app.example.test/api",
+      "published": [
+        "/public/**"
+      ],
+      "local": [
+        "/public/**"
+      ],
+      "path": "/api/public/hook",
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "plain_base_trailing_slash",
+      "kind": "plain_allowed",
+      "api_base": "https://app.example.test/api/",
+      "published": [
+        "/public/**"
+      ],
+      "local": [
+        "/public/**"
+      ],
+      "path": "/api/public/hook",
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "plain_base_absolute_pattern_never_matches",
+      "kind": "plain_allowed",
+      "api_base": "https://app.example.test/api",
+      "published": [
+        "/api/public/**"
+      ],
+      "local": [
+        "/api/public/**"
+      ],
+      "path": "/api/public/hook",
+      "expect": {
+        "allowed": false
+      }
+    },
+    {
+      "name": "plain_outside_base",
+      "kind": "plain_allowed",
+      "api_base": "https://app.example.test/api",
+      "published": [
+        "/public/**"
+      ],
+      "local": [
+        "/public/**"
+      ],
+      "path": "/public/hook",
+      "expect": {
+        "allowed": false
+      }
+    },
+    {
+      "name": "plain_base_is_not_a_string_prefix",
+      "kind": "plain_allowed",
+      "api_base": "https://app.example.test/api",
+      "published": [
+        "/**"
+      ],
+      "local": [
+        "/**"
+      ],
+      "path": "/apiary/public/hook",
+      "expect": {
+        "allowed": false
+      }
+    },
+    {
+      "name": "plain_base_root_is_slash",
+      "kind": "plain_allowed",
+      "api_base": "https://app.example.test/api",
+      "published": [
+        "/"
+      ],
+      "local": [
+        "/"
+      ],
+      "path": "/api",
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "plain_base_nested",
+      "kind": "plain_allowed",
+      "api_base": "https://app.example.test/bff/api",
+      "published": [
+        "/hooks/*"
+      ],
+      "local": [
+        "/hooks/*"
+      ],
+      "path": "/bff/api/hooks/stripe",
+      "expect": {
+        "allowed": true
       }
     },
     {

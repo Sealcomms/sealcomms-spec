@@ -705,6 +705,19 @@ function bodyCarrier(?string $type, string $body): array
     return ['carrier' => 'raw', 'type' => $type];
 }
 
+function relativeToBase(string $apiBase, string $path): ?string
+{
+    $base = rtrim((string) parse_url($apiBase, PHP_URL_PATH), '/');
+    if ($base === '') {
+        return $path;
+    }
+    if ($path === $base) {
+        return '/';
+    }
+
+    return str_starts_with($path, $base . '/') ? substr($path, strlen($base)) : null;
+}
+
 function plainAllowed(array $published, array $local, string $path): bool
 {
     $hit = fn (array $list) => array_filter($list, fn ($p) => matchPattern($p, 'path', $path) !== null) !== [];
@@ -1299,7 +1312,8 @@ foreach (load($dir, 'negative.json')['cases'] as $c) {
             check($label, exclusionsCovered($c['excluded'], $c['published']) === $expect['covered']);
             break;
         case 'plain_allowed':
-            check($label, plainAllowed($c['published'], $c['local'], $c['path']) === $expect['allowed']);
+            $rel = relativeToBase($c['api_base'], normalizePath($c['path']));
+            check($label, ($rel !== null && plainAllowed($c['published'], $c['local'], $rel)) === $expect['allowed']);
             break;
         case 'segment_bounds':
             $r = errorOf(function () use ($c, &$out) {

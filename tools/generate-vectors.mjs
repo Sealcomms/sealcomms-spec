@@ -966,10 +966,20 @@ bc('carrier_text_csv', 'text/csv', 'a,b', { carrier: 'raw', type: 'text/csv' });
 bc('carrier_octet_stream', 'application/octet-stream', 'AAEC', { carrier: 'raw', type: 'application/octet-stream' });
 
 // Plain sending decision (8.5): local and published exclusion lists must both match.
-const pa = (name, local, path, allowed) => neg({ name, kind: 'plain_allowed', published: EXCLUDED, local, path, expect: { allowed } });
+// Both lists are relative to the API mount path; the client strips the path of its apiBase first.
+const pa = (name, local, path, allowed, api_base = 'https://app.example.test', published = EXCLUDED) =>
+  neg({ name, kind: 'plain_allowed', api_base, published, local, path, expect: { allowed } });
 pa('plain_allowed_both_lists', ['/api/v1/public/**'], '/api/v1/public/links', true);
 pa('plain_refused_not_published', ['/api/v1/**'], '/api/v1/notes', false);
 pa('plain_refused_not_local', [], '/api/v1/public/links', false);
+const BASE = 'https://app.example.test/api';
+pa('plain_base_prefix_stripped', ['/public/**'], '/api/public/hook', true, BASE, ['/public/**']);
+pa('plain_base_trailing_slash', ['/public/**'], '/api/public/hook', true, BASE + '/', ['/public/**']);
+pa('plain_base_absolute_pattern_never_matches', ['/api/public/**'], '/api/public/hook', false, BASE, ['/api/public/**']);
+pa('plain_outside_base', ['/public/**'], '/public/hook', false, BASE, ['/public/**']);
+pa('plain_base_is_not_a_string_prefix', ['/**'], '/apiary/public/hook', false, BASE, ['/**']);
+pa('plain_base_root_is_slash', ['/'], '/api', true, BASE, ['/']);
+pa('plain_base_nested', ['/hooks/*'], '/bff/api/hooks/stripe', true, 'https://app.example.test/bff/api', ['/hooks/*']);
 
 // Direction separation (6.7): a key of one direction never opens the other.
 {
@@ -1053,7 +1063,7 @@ add('negative.json', {
     state_change: 'client compares a verified details outcome with the session snapshot (8.6)',
     segment_bounds: 'server computes the segment of a download, or refuses it (9.5)',
     manifest_check: 'server checks envelope file fields against the carrier and parts (7.2.1, 9.3)',
-    plain_allowed: 'client decides whether a route may be sent in plain on SECURE (8.5)',
+    plain_allowed: 'client decides whether a route may be sent in plain on SECURE: path made relative to the apiBase path, then both lists must match (8.5)',
     exclusions_cover: 'server checks that published exclusions are covered by its exclusions (7.8)',
     body_carrier: 'client decides how a string body is sealed: data, raw body or refusal (8.5)'
   },
